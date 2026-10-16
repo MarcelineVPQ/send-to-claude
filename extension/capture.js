@@ -218,6 +218,36 @@
     );
   }
 
+  /**
+   * The index file for a multi-tab send.
+   * info: { capturedAt, savedVia, note, items: [{ title, url, file, error }] }
+   */
+  function buildTabsIndex(info) {
+    const items = info.items || [];
+    const ok = items.filter((i) => i.file);
+    const failed = items.filter((i) => !i.file);
+    const fields = {
+      title: ok.length + " tabs",
+      captured_at: info.capturedAt,
+      note: MD.cleanNote(info.note) || null,
+      kind: "tabs",
+      tabs: items.length,
+      saved: ok.length,
+      failed: failed.length || null,
+      saved_via: info.savedVia || null,
+      files: ok.map((i) => i.file),
+    };
+    const out = [MD.frontMatter(fields), ""];
+    if (info.note) out.push(MD.noteBlock(info.note).trim(), "");
+    out.push("# " + items.length + " tabs", "");
+    items.forEach((i, n) => {
+      const title = String(i.title || i.url || "untitled").replace(/\s+/g, " ").replace(/[[\]]/g, "").trim();
+      if (i.file) out.push(n + 1 + ". [" + title + "](" + linkTarget(i.file) + ")" + (i.url ? "  \n   <" + i.url + ">" : ""));
+      else out.push(n + 1 + ". " + title + " - not saved: " + (i.error || "unknown error") + (i.url ? "  \n   <" + i.url + ">" : ""));
+    });
+    return out.join("\n") + "\n";
+  }
+
   /** "data:image/png;base64,..." -> Uint8Array (local decoding, no fetch). */
   function dataUrlToBytes(dataUrl) {
     const comma = String(dataUrl).indexOf(",");
@@ -240,6 +270,7 @@
     linkTarget,
     buildShotDocument,
     screenshotFooter,
+    buildTabsIndex,
     dataUrlToBytes,
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;

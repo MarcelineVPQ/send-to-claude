@@ -37,7 +37,13 @@
       <p id="capture-status" class="status" role="status"></p>
     </section>
 
-    <section id="tabs-section" aria-labelledby="tabs-h"></section>
+    <section id="tabs-section" aria-labelledby="tabs-h">
+      <h2 id="tabs-h">Send several tabs</h2>
+      <p>Highlight tabs with <kbd>Ctrl</kbd>- or <kbd>Shift</kbd>-click, then press Send: each tab is saved as its own Markdown file, plus an index file listing them.</p>
+      <p class="hint">Firefox's per-click access (activeTab) covers only the tab you are on. Reading the other highlighted tabs needs the optional "Access your data for all websites" permission. It is used only when you press Send with several tabs highlighted, never in the background, and you can revoke it here at any time.</p>
+      <p id="tabs-status" class="status" role="status"></p>
+      <p><button type="button" id="tabs-toggle">Allow</button></p>
+    </section>
 
     <section id="policy" aria-labelledby="policy-h" hidden>
       <h2 id="policy-h">Clean-up policy</h2>

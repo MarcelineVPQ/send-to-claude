@@ -130,3 +130,31 @@ test("settings: Keep pins every file of a capture; policy and capture settings s
   doc.getElementById("edit-shortcuts").click();
   assert.ok(calls.some((c) => c.op === "open-shortcuts"));
 });
+
+test("settings: several-tabs permission is requested from the click and can be revoked", async () => {
+  const { doc, win } = openOptions(helperUp);
+  let granted = false;
+  const asked = [];
+  win.browser.permissions = {
+    contains: async () => granted,
+    request: async (p) => {
+      asked.push(["request", p.origins[0]]);
+      granted = true;
+      return true;
+    },
+    remove: async (p) => {
+      asked.push(["remove", p.origins[0]]);
+      granted = false;
+      return true;
+    },
+  };
+  doc.getElementById("tabs-toggle").dataset.granted = "";
+  doc.getElementById("tabs-toggle").click();
+  await tick();
+  assert.equal(doc.getElementById("tabs-toggle").textContent, "Revoke");
+  assert.match(doc.getElementById("tabs-status").textContent, /Allowed/);
+  doc.getElementById("tabs-toggle").click();
+  await tick();
+  assert.equal(doc.getElementById("tabs-toggle").textContent, "Allow");
+  assert.deepEqual(asked, [["request", "<all_urls>"], ["remove", "<all_urls>"]]);
+});

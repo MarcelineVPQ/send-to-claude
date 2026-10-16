@@ -23,6 +23,9 @@
     "storage",
     "nativeMessaging"
   ],
+  "optional_host_permissions": [
+    "<all_urls>"
+  ],
   "background": {
     "scripts": [
       "md.js",

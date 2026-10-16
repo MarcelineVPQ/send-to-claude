@@ -233,6 +233,29 @@ async function loadShortcuts() {
   }
 }
 
+/* ---------- several tabs (optional permission) ---------- */
+
+const ALL_SITES = { origins: ["<all_urls>"] };
+
+async function showTabsPermission() {
+  let granted = false;
+  try {
+    granted = await browser.permissions.contains(ALL_SITES);
+  } catch (_) {
+    granted = false;
+  }
+  setStatus($("tabs-status"), granted ? "Allowed: Send captures every highlighted tab." : "Not allowed: Send captures only the current tab, and says so when several are highlighted.", granted ? "ok" : "warn");
+  $("tabs-toggle").textContent = granted ? "Revoke" : "Allow";
+  $("tabs-toggle").dataset.granted = granted ? "1" : "";
+}
+
+function toggleTabsPermission() {
+  // Called straight from the click, so Firefox accepts the request.
+  const granted = $("tabs-toggle").dataset.granted === "1";
+  const p = granted ? browser.permissions.remove(ALL_SITES) : browser.permissions.request(ALL_SITES);
+  p.then(showTabsPermission, (e) => setStatus($("tabs-status"), (e && e.message) || String(e), "bad"));
+}
+
 /* ---------- start ---------- */
 
 document.addEventListener("DOMContentLoaded", () => {
@@ -248,6 +271,8 @@ document.addEventListener("DOMContentLoaded", () => {
   });
   $("policy-form").addEventListener("submit", savePolicy);
   $("gc-preview").addEventListener("click", previewClean);
+  $("tabs-toggle").addEventListener("click", toggleTabsPermission);
+  showTabsPermission();
   loadCaptureSettings();
   loadShortcuts();
   checkHelper();

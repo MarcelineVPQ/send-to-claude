@@ -219,3 +219,22 @@ test("cleanTitle: new Reddit, YouTube and X suffixes; other sites untouched", ()
   assert.equal(M.cleanTitle('Ann on X: "hi" / X', "x.com"), 'Ann on X: "hi"');
   assert.equal(M.cleanTitle("Ratio : 2", "example.com"), "Ratio : 2");
 });
+
+test("buildTabsIndex: links each saved tab, lists failures, front matter", () => {
+  const md = C.buildTabsIndex({
+    capturedAt: "2026-10-15T12:00:00.000Z",
+    savedVia: "helper",
+    items: [
+      { title: "First [page]", url: "https://a.com/", file: "2026-10-15-1200-first page.md" },
+      { title: "Second", url: "about:addons", error: "Missing host permission" },
+      { title: "Third", url: "https://c.com/x", file: "2026-10-15-1200-third.md" },
+    ],
+  });
+  assert.match(md, /^kind: "tabs"$/m);
+  assert.match(md, /^tabs: 3$/m);
+  assert.match(md, /^saved: 2$/m);
+  assert.match(md, /^failed: 1$/m);
+  assert.match(md, /^files:\n {2}- "2026-10-15-1200-first page\.md"\n {2}- "2026-10-15-1200-third\.md"$/m);
+  assert.match(md, /^1\. \[First page\]\(2026-10-15-1200-first%20page\.md\) {2}\n {3}<https:\/\/a\.com\/>$/m);
+  assert.match(md, /^2\. Second - not saved: Missing host permission/m);
+});

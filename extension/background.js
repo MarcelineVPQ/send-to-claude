@@ -58,7 +58,7 @@ browser.runtime.onStartup.addListener(createMenus);
 // Toolbar button and its shortcut (_execute_action).
 browser.action.onClicked.addListener((tab) => {
   if (tab && running.has(tab.id)) cancelExpand(tab.id);
-  else sendTab(tab, null);
+  else sendOneOrMany(tab, null);
 });
 
 // One table for menu items and keyboard commands (same ids).
@@ -76,7 +76,7 @@ const ACTIONS = {
 browser.menus.onClicked.addListener((info, tab) => {
   if (!tab) return;
   if (running.has(tab.id)) return cancelExpand(tab.id);
-  if (info.menuItemId === MENU_SEND) sendTab(tab, info.selectionText || null);
+  if (info.menuItemId === MENU_SEND) sendOneOrMany(tab, info.selectionText || null);
   else if (ACTIONS[info.menuItemId]) ACTIONS[info.menuItemId](tab);
 });
 
@@ -730,3 +730,83 @@ browser.runtime.onMessage.addListener((msg, sender) => {
   clearBadge(tab.id);
   NOTE_ACTIONS[msg.kind](tab, msg.note, msg.selection);
 });
+
+/* ---------- several highlighted tabs ---------- */
+
+const ALL_SITES = { origins: ["<all_urls>"] };
+
+/**
+ * The plain "Send": the current tab, or every highlighted tab when several
+ * are highlighted (Ctrl/Shift-click) and the clicked tab is one of them.
+ */
+async function sendOneOrMany(tab, selectionText) {
+  if (!tab || tab.id === undefined) return;
+  let tabs = [];
+  if (!selectionText) {
+    try {
+      tabs = await browser.tabs.query({ highlighted: true, windowId: tab.windowId });
+    } catch (_) {
+      tabs = [];
+    }
+  }
+  if (tabs.length < 2 || !tabs.some((t) => t.id === tab.id)) return sendTab(tab, selectionText);
+  // activeTab covers only the active tab; reading the others needs the
+  // optional "all sites" permission, granted in Settings.
+  let allowed = false;
+  try {
+    allowed = await browser.permissions.contains(ALL_SITES);
+  } catch (_) {
+    allowed = false;
+  }
+  if (!allowed) {
+    showBadge(tab.id, false, tabs.length + " tabs highlighted: allow \"Send several tabs\" in Settings first (opened)");
+    browser.runtime.openOptionsPage().catch(() => {});
+    return;
+  }
+  return sendTabs(tab, tabs);
+}
+
+async function sendTabs(activeTab, tabs) {
+  const tabId = activeTab.id;
+  const now = new Date();
+  const sink = newSink();
+  const items = [];
+  tabs.sort((a, b) => a.index - b.index);
+  for (let i = 0; i < tabs.length; i++) {
+    const t = tabs[i];
+    setBusyBadge(tabId, "sending tab " + (i + 1) + " of " + tabs.length);
+    browser.action.setBadgeText({ text: i + 1 + "/" + tabs.length, tabId }).catch(() => {});
+    const item = { title: STCMarkdown.cleanTitle(t.title, hostOf(t.url)), url: t.url || "" };
+    try {
+      if (t.discarded) throw new Error("tab not loaded (discarded); open it once and try again");
+      const capture = await extractFromTab(t.id, null);
+      const stem = STCMarkdown.makeStem(capture.title || capture.site, now);
+      const r = await deliver(t.id, capture, { now, stem, sink, quiet: true, noClipboard: true });
+      item.file = r.name;
+      item.title = capture.title || item.title;
+    } catch (e) {
+      item.error = String((e && e.message) || e);
+    }
+    items.push(item);
+  }
+  const stem = STCMarkdown.makeStem(tabs.length + " tabs", now);
+  const build = (via) => STCCapture.buildTabsIndex({ capturedAt: now.toISOString(), savedVia: via, items });
+  try {
+    const index = await sink.save(stem + ".md", build, "markdown", groupOf(stem));
+    copyText(build(sink.via)).catch(() => {});
+    const failed = items.filter((x) => !x.file).length;
+    const msg = "saved " + (items.length - failed) + " of " + items.length + " tabs + " + index.name + " " + sink.describe();
+    showBadge(tabId, failed === 0, failed ? msg + "; " + failed + " failed (see the index)" : msg);
+  } catch (e) {
+    console.error("Send to Claude (tabs) failed:", e);
+    showBadge(tabId, false, "tabs index failed: " + ((e && e.message) || e));
+  }
+}
+
+function hostOf(url) {
+  try {
+    return new URL(url || "").hostname;
+  } catch (_) {
+    return "";
+  }
+}
