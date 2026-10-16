@@ -104,3 +104,14 @@ test("policyFromForm / formFromPolicy round trip; empty expiry = never", () => {
   assert.match(N.policyFromForm(Object.assign({}, form, { max_total_mb: "" })).error, /Total size cap/);
   assert.match(N.policyFromForm(Object.assign({}, form, { expire_file: "-3" })).error, /Days for file/);
 });
+
+test("sink.importFile: helper import, else the file stays in Downloads", async () => {
+  const host = fakeHost((msg) => ({ ok: true, relPath: msg.relPath, path: "/h/claude-inbox/" + msg.relPath, bytes: 9 }));
+  const sink = N.createSink({ sendNative: host.send, download: fakeDownloads().download });
+  const r = await sink.importFile("/home/m/Downloads/claude-inbox/a.pdf", "claude-inbox/2026-a.pdf", "file", "2026-a");
+  assert.deepEqual(host.calls[0].msg, { op: "import", srcPath: "/home/m/Downloads/claude-inbox/a.pdf", relPath: "2026-a.pdf", kind: "file", group: "2026-a" });
+  assert.equal(r.via, "helper");
+  const down = N.createSink({ sendNative: async () => { throw new Error("No such native application"); }, download: fakeDownloads().download });
+  const r2 = await down.importFile("/home/m/Downloads/claude-inbox/a(1).pdf", "claude-inbox/2026-a.pdf", "file");
+  assert.deepEqual(r2, { name: "a(1).pdf", via: "downloads" });
+});

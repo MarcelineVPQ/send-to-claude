@@ -24,6 +24,7 @@ const MENU_PICK = "pick-area";
 const MENU_SNAPSHOT = "snapshot";
 const MENU_SETTINGS = "settings";
 const MENU_NOTE = "send-with-note";
+const MENU_LINK = "send-linked-file";
 const BADGE_MS = 2000;
 const DEFAULT_TITLE = "Send to Claude";
 
@@ -41,6 +42,7 @@ const MENU_ITEMS = [
   { id: MENU_PAGE_SHOT, title: "Send page + screenshot", contexts: ["page"], action: true },
   { id: MENU_PICK, title: "Pick an area to send", contexts: ["page", "selection"], action: true },
   { id: MENU_SNAPSHOT, title: "Save page as single file", contexts: ["page"], action: true },
+  { id: MENU_LINK, title: "Send linked file to Claude", contexts: ["link"] },
   { id: MENU_SETTINGS, title: "Settings…", contexts: ["page"] },
 ];
 
@@ -71,13 +73,14 @@ const ACTIONS = {
   [MENU_PICK]: (tab) => startPicker(tab),
   [MENU_SNAPSHOT]: (tab) => sendSnapshot(tab),
   [MENU_SETTINGS]: () => browser.runtime.openOptionsPage(),
+  [MENU_LINK]: (tab, info) => sendLinkedFile(tab, info),
 };
 
 browser.menus.onClicked.addListener((info, tab) => {
   if (!tab) return;
   if (running.has(tab.id)) return cancelExpand(tab.id);
   if (info.menuItemId === MENU_SEND) sendOneOrMany(tab, info.selectionText || null);
-  else if (ACTIONS[info.menuItemId]) ACTIONS[info.menuItemId](tab);
+  else if (ACTIONS[info.menuItemId]) ACTIONS[info.menuItemId](tab, info);
 });
 
 browser.commands.onCommand.addListener(async (name, tab) => {
@@ -808,5 +811,88 @@ function hostOf(url) {
     return new URL(url || "").hostname;
   } catch (_) {
     return "";
+  }
+}
+
+/* ---------- "Send linked file to Claude" ---------- */
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * Wait for a download to finish; cancel it once it is over the cap.
+ * Resolves with the finished DownloadItem.
+ */
+async function waitForDownload(id, cap, onProgress) {
+  const started = Date.now();
+  for (;;) {
+    const [item] = await browser.downloads.search({ id });
+    if (!item) throw new Error("the download disappeared");
+    if (STCCapture.overCap(item, cap)) {
+      await browser.downloads.cancel(id).catch(() => {});
+      await browser.downloads.removeFile(id).catch(() => {});
+      await browser.downloads.erase({ id }).catch(() => {});
+      throw new Error("the file is over " + Math.round(cap / 1048576) + " MB; not saved");
+    }
+    if (item.state === "complete") return item;
+    if (item.state === "interrupted") throw new Error("download failed: " + (item.error || "interrupted"));
+    if (Date.now() - started > 10 * 60 * 1000) {
+      await browser.downloads.cancel(id).catch(() => {});
+      throw new Error("download took over 10 minutes; cancelled");
+    }
+    if (onProgress) onProgress(item);
+    await sleep(300);
+  }
+}
+
+/**
+ * Firefox downloads the link (with your cookies, like clicking it) into
+ * Downloads/claude-inbox/; the helper then moves it into ~/claude-inbox/.
+ * The extension itself never fetches anything.
+ */
+async function sendLinkedFile(tab, info, opts) {
+  const o = opts || {};
+  const url = info && info.linkUrl;
+  if (!tab || !url) return;
+  const tabId = tab.id;
+  try {
+    if (!/^(https?|ftp):/i.test(url)) throw new Error("only http(s) links can be downloaded");
+    setBusyBadge(tabId, "downloading the linked file");
+    const now = new Date();
+    const guess = STCCapture.linkedFileName(url);
+    const stem = STCMarkdown.makeStem(guess.base, now);
+    const staged = STCCapture.linkedFilename(stem, guess.ext);
+    const dl = { url, filename: staged, saveAs: false, conflictAction: "uniquify" };
+    if (tab.incognito) dl.incognito = true;
+    const id = await browser.downloads.download(dl);
+    const item = await waitForDownload(id, STCCapture.LINK_MAX_BYTES, (it) => {
+      const pct = it.totalBytes > 0 ? Math.floor((100 * it.bytesReceived) / it.totalBytes) + "%" : "…";
+      browser.action.setBadgeText({ text: pct, tabId }).catch(() => {});
+    });
+    // An extension the URL did not show (".../download?id=3"): from the MIME type.
+    const ext = guess.ext || STCCapture.linkedFileName(url, item.mime).ext;
+    const target = STCCapture.linkedFilename(stem, ext);
+    const sink = newSink();
+    const moved = await sink.importFile(item.filename, target, "file", groupOf(stem));
+    if (moved.via === "helper") browser.downloads.erase({ id }).catch(() => {});
+    const page = pageInfoOf(tab);
+    const build = (via) =>
+      STCCapture.buildFileDocument({
+        url,
+        linkText: ((info.linkText || "").replace(/\s+/g, " ").trim() || guess.base),
+        pageUrl: page.url,
+        pageTitle: page.title,
+        site: hostOf(url),
+        capturedAt: now.toISOString(),
+        file: moved.name,
+        bytes: item.fileSize || item.bytesReceived || moved.bytes || null,
+        mime: item.mime || null,
+        savedVia: via,
+        note: o.note,
+      });
+    const md = (await sink.save(stem + "-file.md", build, "file", groupOf(stem))).name;
+    showBadge(tabId, true, "saved " + moved.name + " + " + md + " " + sink.describe());
+  } catch (e) {
+    console.error("Send to Claude (linked file) failed:", e);
+    showBadge(tabId, false, "linked file failed: " + ((e && e.message) || e));
   }
 }

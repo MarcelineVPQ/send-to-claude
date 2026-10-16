@@ -238,3 +238,44 @@ test("buildTabsIndex: links each saved tab, lists failures, front matter", () =>
   assert.match(md, /^1\. \[First page\]\(2026-10-15-1200-first%20page\.md\) {2}\n {3}<https:\/\/a\.com\/>$/m);
   assert.match(md, /^2\. Second - not saved: Missing host permission/m);
 });
+
+/* ---------- linked files ---------- */
+
+test("linkedFileName: from the URL path, else from the MIME type", () => {
+  assert.deepEqual(C.linkedFileName("https://arxiv.org/pdf/2401.01234v2.pdf"), { base: "2401.01234v2", ext: "pdf" });
+  assert.deepEqual(C.linkedFileName("https://x.com/files/My%20Report.PDF?dl=1"), { base: "My Report", ext: "pdf" });
+  assert.deepEqual(C.linkedFileName("https://x.com/download?id=3", "application/pdf"), { base: "download", ext: "pdf" });
+  assert.deepEqual(C.linkedFileName("https://x.com/", null), { base: "linked-file", ext: "" });
+  assert.equal(C.linkedFilename("claude-inbox/2026-10-15-1200-report", "pdf"), "claude-inbox/2026-10-15-1200-report.pdf");
+  const stem = M.makeStem(C.linkedFileName("https://x.com/files/My%20Report.PDF").base, DATE);
+  assert.equal(stem, "claude-inbox/2026-10-15-0905-my-report");
+});
+
+test("overCap: by announced size or bytes received, 100 MB default", () => {
+  const MB = 1024 * 1024;
+  assert.equal(C.LINK_MAX_BYTES, 100 * MB);
+  assert.equal(C.overCap({ totalBytes: -1, bytesReceived: 5 * MB }), false);
+  assert.equal(C.overCap({ totalBytes: 101 * MB, bytesReceived: 0 }), true);
+  assert.equal(C.overCap({ totalBytes: -1, bytesReceived: 100 * MB + 1 }), true);
+  assert.equal(C.overCap({ totalBytes: 2 * MB }, MB), true);
+});
+
+test("buildFileDocument: front matter and a relative link to the file", () => {
+  const md = C.buildFileDocument({
+    url: "https://arxiv.org/pdf/2401.01234v2.pdf",
+    linkText: "PDF",
+    pageUrl: "https://arxiv.org/abs/2401.01234",
+    pageTitle: "Some paper",
+    site: "arxiv.org",
+    capturedAt: "2026-10-15T12:00:00.000Z",
+    file: "2026-10-15-1200-2401-01234v2.pdf",
+    bytes: 123456,
+    mime: "application/pdf",
+    savedVia: "helper",
+  });
+  assert.match(md, /^kind: "file"$/m);
+  assert.match(md, /^mime: "application\/pdf"$/m);
+  assert.match(md, /^linked_from: "https:\/\/arxiv\.org\/abs\/2401\.01234"$/m);
+  assert.match(md, /^saved_via: "helper"$/m);
+  assert.match(md, /Linked file: \[2026-10-15-1200-2401-01234v2\.pdf\]\(2026-10-15-1200-2401-01234v2\.pdf\) \(123456 bytes, application\/pdf\)/);
+});

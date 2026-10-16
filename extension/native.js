@@ -103,8 +103,26 @@
       }
       return viaDownloads(filename, content);
     }
+    /**
+     * Move a file Firefox downloaded into Downloads/claude-inbox/ into the
+     * inbox (helper "import"). Without the helper it simply stays where
+     * Firefox put it. Resolves with { name, via }.
+     */
+    async function importFile(srcPath, filename, kind, group) {
+      if (state.via === "helper") {
+        try {
+          const reply = await callHost(deps.sendNative, { op: "import", srcPath, relPath: relPathOf(filename), kind: kind || "file", group: group || "" }, 120000);
+          return { name: reply.relPath, via: "helper", path: reply.path, bytes: reply.bytes };
+        } catch (e) {
+          state.via = "downloads";
+          state.error = String((e && e.message) || e);
+        }
+      }
+      return { name: String(srcPath).split(/[\\/]/).pop(), via: "downloads" };
+    }
     return {
       save,
+      importFile,
       get via() {
         return state.via;
       },

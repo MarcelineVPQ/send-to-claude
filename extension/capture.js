@@ -248,6 +248,91 @@
     return out.join("\n") + "\n";
   }
 
+  /* ---------- linked files ("Send linked file to Claude") ---------- */
+
+  const LINK_MAX_BYTES = 100 * 1024 * 1024;
+
+  const MIME_EXT = {
+    "application/pdf": "pdf",
+    "application/zip": "zip",
+    "application/json": "json",
+    "text/plain": "txt",
+    "text/csv": "csv",
+    "text/markdown": "md",
+    "text/html": "html",
+    "image/png": "png",
+    "image/jpeg": "jpg",
+    "image/gif": "gif",
+    "image/webp": "webp",
+    "image/svg+xml": "svg",
+    "application/epub+zip": "epub",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document": "docx",
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": "xlsx",
+  };
+
+  /**
+   * Name parts for a linked file from its URL (and the MIME type once the
+   * download knows it): { base, ext }. ext is "" when unknown.
+   */
+  function linkedFileName(url, mime) {
+    let last = "";
+    try {
+      const u = new URL(url);
+      last = decodeURIComponent(u.pathname.split("/").filter(Boolean).pop() || "");
+    } catch (_) {
+      last = "";
+    }
+    let base = last;
+    let ext = "";
+    const m = last.match(/^(.*)\.([A-Za-z0-9]{1,8})$/);
+    if (m && m[1]) {
+      base = m[1];
+      ext = m[2].toLowerCase();
+    }
+    const fromMime = mime && MIME_EXT[String(mime).split(";")[0].trim().toLowerCase()];
+    if (!ext && fromMime) ext = fromMime;
+    return { base: base || "linked-file", ext };
+  }
+
+  /** The stem-based file name: "<stem>.<ext>" (or no extension). */
+  function linkedFilename(stem, ext) {
+    return stem + (ext ? "." + ext : "");
+  }
+
+  /** Is a download item over the cap (by announced size or bytes so far)? */
+  function overCap(item, cap) {
+    const c = cap || LINK_MAX_BYTES;
+    return (Number(item.totalBytes) || 0) > c || (Number(item.bytesReceived) || 0) > c || (Number(item.fileSize) || 0) > c;
+  }
+
+  /**
+   * Companion .md for a linked file.
+   * info: { url, linkText, pageUrl, pageTitle, site, capturedAt, file,
+   *         bytes, mime, savedVia, note }
+   */
+  function buildFileDocument(info) {
+    const fields = {
+      source: info.url,
+      title: info.linkText || info.file,
+      site: info.site,
+      captured_at: info.capturedAt,
+      note: MD.cleanNote(info.note) || null,
+      kind: "file",
+      file: info.file,
+      bytes: info.bytes,
+      mime: info.mime || null,
+      linked_from: info.pageUrl || null,
+      linked_from_title: info.pageTitle || null,
+      saved_via: info.savedVia || null,
+    };
+    const out = [MD.frontMatter(fields), ""];
+    if (info.note) out.push(MD.noteBlock(info.note).trim(), "");
+    out.push("# " + String(info.linkText || info.file).replace(/\s+/g, " ").trim(), "");
+    out.push("Linked file: [" + String(info.file).replace(/[[\]]/g, "") + "](" + linkTarget(info.file) + ")" + (info.bytes ? " (" + info.bytes + " bytes" + (info.mime ? ", " + info.mime : "") + ")" : ""), "");
+    out.push("Downloaded by Firefox from <" + info.url + ">" + (info.pageUrl ? ", linked from <" + info.pageUrl + ">" : "") + ".", "");
+    return out.join("\n");
+  }
+
   /** "data:image/png;base64,..." -> Uint8Array (local decoding, no fetch). */
   function dataUrlToBytes(dataUrl) {
     const comma = String(dataUrl).indexOf(",");
@@ -271,6 +356,11 @@
     buildShotDocument,
     screenshotFooter,
     buildTabsIndex,
+    LINK_MAX_BYTES,
+    linkedFileName,
+    linkedFilename,
+    overCap,
+    buildFileDocument,
     dataUrlToBytes,
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
