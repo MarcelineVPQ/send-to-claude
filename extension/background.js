@@ -513,13 +513,28 @@ async function sendScreenshot(tab, mode, opts) {
   const o = opts || {};
   try {
     if (mode === "full-page") setBusyBadge(tabId, "capturing full page");
-    const shot = mode === "full-page" ? await grabFullPage(tab) : await grabVisible(tab);
+    let shot;
+    let note = o.note;
+    if (mode === "full-page") {
+      try {
+        shot = await grabFullPage(tab);
+      } catch (e) {
+        // Firefox blocks extension scripts on about:, moz-extension: and AMO
+        // pages, so the page can't be measured: take the visible area instead.
+        console.warn("Send to Claude: full page not possible here, visible area instead:", e);
+        shot = await grabVisible(tab);
+        const fb = "Full page not possible on this page (Firefox blocks extension scripts here); visible area only.";
+        note = note ? note + "\n\n" + fb : fb;
+      }
+    } else {
+      shot = await grabVisible(tab);
+    }
     const info = pageInfoOf(tab);
     const now = new Date();
     const stem = STCMarkdown.makeStem(info.title || info.site, now);
     const sink = newSink();
     const names = await savePngs(stem, shot, sink);
-    const md = await saveShotCompanion(info, stem, shot, names, now, { note: o.note }, sink);
+    const md = await saveShotCompanion(info, stem, shot, names, now, { note }, sink);
     showBadge(tabId, true, "saved " + md + " + " + shotSummary(names, shot) + " " + sink.describe());
   } catch (e) {
     console.error("Send to Claude (screenshot) failed:", e);
