@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Send to Claude - Settings</title>
+  <link rel="stylesheet" href="options.css">
+</head>
+<body>
+  <main>
+    <h1>Send to Claude</h1>
+
+    <section id="inbox" aria-labelledby="inbox-h">
+      <h2 id="inbox-h">Where captures go</h2>
+      <p id="path-status" class="status" role="status">Checking for the helper…</p>
+      <div id="install-help" hidden>
+        <p>Without the helper, files are saved through Firefox downloads into <code>Downloads/claude-inbox/</code>, and clean-up and Keep are not available. To install it, run this in the project folder and answer <kbd>y</kbd>:</p>
+        <pre><code>native/install.sh</code></pre>
+      </div>
+      <p><button type="button" id="recheck">Check again</button></p>
+    </section>
+
+    <section id="capture" aria-labelledby="capture-h">
+      <h2 id="capture-h">Capturing</h2>
+      <div class="row">
+        <label for="expand-speed">Expand speed</label>
+        <select id="expand-speed">
+          <option value="fast">Fast (80–140 ms between clicks)</option>
+          <option value="normal">Normal (150–250 ms between clicks)</option>
+        </select>
+      </div>
+      <div class="row">
+        <label for="snapshot-max">Single-file size cap</label>
+        <span><input id="snapshot-max" type="number" min="1" max="200" step="1" inputmode="numeric"> MB</span>
+      </div>
+      <p class="hint">Saved as soon as you change them (kept in this browser only).</p>
+      <p id="capture-status" class="status" role="status"></p>
+    </section>
+
+    <section id="tabs-section" aria-labelledby="tabs-h"></section>
+
+    <section id="policy" aria-labelledby="policy-h" hidden>
+      <h2 id="policy-h">Clean-up policy</h2>
+      <p class="hint">Only files the helper wrote are ever deleted, never kept (pinned) ones, and never files changed since they were saved.</p>
+      <form id="policy-form">
+        <div class="row">
+          <label for="max_total_mb">Total size cap</label>
+          <span><input id="max_total_mb" name="max_total_mb" type="number" min="1" step="1" required> MB <span class="hint">(oldest screenshots, snapshots and files go first)</span></span>
+        </div>
+        <fieldset>
+          <legend>Delete after (days; empty = never)</legend>
+          <div class="row"><label for="expire_screenshot">Screenshots</label><input id="expire_screenshot" name="expire_screenshot" type="number" min="1" step="1"></div>
+          <div class="row"><label for="expire_snapshot">Single-file snapshots</label><input id="expire_snapshot" name="expire_snapshot" type="number" min="1" step="1"></div>
+          <div class="row"><label for="expire_file">Linked files (PDFs…)</label><input id="expire_file" name="expire_file" type="number" min="1" step="1"></div>
+          <div class="row"><label for="expire_markdown">Markdown</label><input id="expire_markdown" name="expire_markdown" type="number" min="1" step="1"></div>
+        </fieldset>
+        <div class="row">
+          <label for="auto_gc">Clean up automatically</label>
+          <span><input id="auto_gc" name="auto_gc" type="checkbox"> <span class="hint">at most once a day, after a save</span></span>
+        </div>
+        <p><button type="submit">Save policy</button> <span id="policy-status" class="status" role="status"></span></p>
+      </form>
+    </section>
+
+    <section id="clean" aria-labelledby="clean-h" hidden>
+      <h2 id="clean-h">Clean now</h2>
+      <p><button type="button" id="gc-preview">Preview clean-up</button></p>
+      <div id="gc-result"></div>
+    </section>
+
+    <section id="recent" aria-labelledby="recent-h" hidden>
+      <h2 id="recent-h">Recent captures</h2>
+      <p id="recent-summary" class="hint"></p>
+      <ul id="recent-list" class="captures"></ul>
+    </section>
+
+    <section id="shortcuts" aria-labelledby="shortcuts-h">
+      <h2 id="shortcuts-h">Keyboard shortcuts</h2>
+      <table>
+        <thead><tr><th scope="col">Action</th><th scope="col">Shortcut</th></tr></thead>
+        <tbody id="shortcut-rows"></tbody>
+      </table>
+      <p><button type="button" id="edit-shortcuts">Change shortcuts…</button>
+        <span class="hint">opens Firefox's <em>Manage Extension Shortcuts</em> (also in about:addons → gear icon).</span></p>
+    </section>
+  </main>
+  <script src="../native.js"></script>
+  <script src="options.js"></script>
+</body>
+</html>

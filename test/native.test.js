@@ -95,3 +95,12 @@ test("groupCaptures: by group, newest first, pinned only when all files are", ()
   assert.deepEqual(g.map((x) => [x.group, x.bytes, x.pinned]), [["b", 1, true], ["a", 15, false]]);
   assert.equal(N.formatBytes(1536), "1.5 KB");
 });
+
+test("policyFromForm / formFromPolicy round trip; empty expiry = never", () => {
+  const form = { max_total_mb: "1024", expire_screenshot: "14", expire_snapshot: "14", expire_file: "30", expire_markdown: "", auto_gc: true };
+  const r = N.policyFromForm(form);
+  assert.deepEqual(r.config, { max_total_mb: 1024, expire_days: { screenshot: 14, snapshot: 14, file: 30, markdown: null }, auto_gc: true });
+  assert.deepEqual(N.formFromPolicy(r.config), form);
+  assert.match(N.policyFromForm(Object.assign({}, form, { max_total_mb: "" })).error, /Total size cap/);
+  assert.match(N.policyFromForm(Object.assign({}, form, { expire_file: "-3" })).error, /Days for file/);
+});

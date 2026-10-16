@@ -85,5 +85,9 @@
       },
       "description": "Save this page as a single HTML file for Claude"
     }
+  },
+  "options_ui": {
+    "page": "options/options.html",
+    "open_in_tab": true
   }
 }

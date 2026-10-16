@@ -22,6 +22,7 @@ const MENU_SHOT_FULL = "shot-full";
 const MENU_PAGE_SHOT = "page-and-shot";
 const MENU_PICK = "pick-area";
 const MENU_SNAPSHOT = "snapshot";
+const MENU_SETTINGS = "settings";
 const BADGE_MS = 2000;
 const DEFAULT_TITLE = "Send to Claude";
 
@@ -38,6 +39,7 @@ const MENU_ITEMS = [
   { id: MENU_PAGE_SHOT, title: "Send page + screenshot", contexts: ["page"], action: true },
   { id: MENU_PICK, title: "Pick an area to send", contexts: ["page", "selection"], action: true },
   { id: MENU_SNAPSHOT, title: "Save page as single file", contexts: ["page"], action: true },
+  { id: MENU_SETTINGS, title: "Settings…", contexts: ["page"] },
 ];
 
 function createMenus() {
@@ -65,6 +67,7 @@ const ACTIONS = {
   [MENU_PAGE_SHOT]: (tab) => sendPageAndScreenshot(tab),
   [MENU_PICK]: (tab) => startPicker(tab),
   [MENU_SNAPSHOT]: (tab) => sendSnapshot(tab),
+  [MENU_SETTINGS]: () => browser.runtime.openOptionsPage(),
 };
 
 browser.menus.onClicked.addListener((info, tab) => {

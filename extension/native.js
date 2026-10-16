@@ -151,7 +151,42 @@
     return Array.from(map.values()).sort((a, b) => b.created - a.created);
   }
 
-  const api = { HOST, relPathOf, bytesToBase64, callHost, isMissingHost, createSink, formatBytes, groupCaptures, withTimeout };
+  const KINDS = ["screenshot", "snapshot", "file", "markdown"];
+
+  /**
+   * Settings form values (strings) -> helper config patch. Empty expiry
+   * means "never" (null). Returns { config } or { error }.
+   */
+  function policyFromForm(values) {
+    const num = (v) => {
+      const t = String(v === undefined || v === null ? "" : v).trim();
+      if (!t) return null;
+      const n = Number(t);
+      return Number.isFinite(n) && n > 0 ? n : NaN;
+    };
+    const cap = num(values.max_total_mb);
+    if (cap === null || Number.isNaN(cap)) return { error: "Total size cap must be a positive number of MB." };
+    const expire = {};
+    for (const k of KINDS) {
+      const d = num(values["expire_" + k]);
+      if (Number.isNaN(d)) return { error: "Days for " + k + " must be a positive number, or empty for never." };
+      expire[k] = d;
+    }
+    return { config: { max_total_mb: cap, expire_days: expire, auto_gc: !!values.auto_gc } };
+  }
+
+  /** Helper config -> form values (strings). */
+  function formFromPolicy(config) {
+    const c = config || {};
+    const out = { max_total_mb: String(c.max_total_mb || ""), auto_gc: c.auto_gc !== false };
+    for (const k of KINDS) {
+      const d = c.expire_days && c.expire_days[k];
+      out["expire_" + k] = d === null || d === undefined ? "" : String(d);
+    }
+    return out;
+  }
+
+  const api = { HOST, KINDS, policyFromForm, formFromPolicy, relPathOf, bytesToBase64, callHost, isMissingHost, createSink, formatBytes, groupCaptures, withTimeout };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.STCNative = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);
