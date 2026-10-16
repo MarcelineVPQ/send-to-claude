@@ -88,11 +88,12 @@
     return lines.map(quote).join("\n");
   }
 
-  function commentsSection(comments, total) {
+  function commentsSection(comments, total, note) {
     const loaded = comments.length;
     const totalNum = Number(total);
     const of = Number.isFinite(totalNum) && total !== null && total !== "" ? " of " + totalNum : "";
-    const out = ["## Comments", "", "*" + loaded + " comments loaded" + of + "*"];
+    const extra = note ? " · " + note : "";
+    const out = ["## Comments", "", "*" + loaded + " comments loaded" + of + extra + "*"];
     for (const c of comments) out.push("", renderComment(c));
     return out.join("\n");
   }
@@ -150,7 +151,7 @@
     };
   }
 
-  function extractShreddit(doc) {
+  function extractShreddit(doc, note) {
     const posts = Array.from(doc.querySelectorAll("shreddit-post"));
     const commentEls = Array.from(doc.querySelectorAll("shreddit-comment"));
     if (!posts.length && !commentEls.length) return null;
@@ -193,7 +194,7 @@
         body: bodyEl ? MD.htmlToMarkdown(bodyEl, { skip: isHidden }) : "",
       };
     });
-    parts.push(commentsSection(comments, total));
+    parts.push(commentsSection(comments, total, note));
     meta.comments_loaded = comments.length;
     if (numOrNull(total) !== null) meta.comments_total = numOrNull(total);
 
@@ -262,7 +263,7 @@
     }
   }
 
-  function extractOldReddit(doc) {
+  function extractOldReddit(doc, note) {
     const things = Array.from(doc.querySelectorAll(".thing.link"));
     const commentArea = doc.querySelector(".commentarea");
     if (!things.length && !commentArea) return null;
@@ -295,7 +296,7 @@
 
     const comments = [];
     if (commentArea) walkOldComments(commentArea.querySelector(":scope > .sitetable"), 0, comments);
-    parts.push(commentsSection(comments, total));
+    parts.push(commentsSection(comments, total, note));
     meta.comments_loaded = comments.length;
     if (numOrNull(total) !== null) meta.comments_total = numOrNull(total);
 
@@ -383,7 +384,7 @@
     if (isRedditHost(info.site) || opts.forceSiteExtractors) {
       for (const fn of [extractShreddit, extractOldReddit]) {
         try {
-          const res = fn(doc);
+          const res = fn(doc, opts.note);
           if (res && res.markdown && res.markdown.trim()) return finish(res, notes);
         } catch (e) {
           notes.push(fn.name + " failed: " + e.message);
