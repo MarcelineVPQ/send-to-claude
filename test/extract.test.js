@@ -239,3 +239,17 @@ test("md: inline code with backticks, links equal to their text, skipped data im
   ).window.document;
   assert.equal(M.htmlToMarkdown(doc.body), "Use ``a`b`` and <https://x.dev/> [image: dot]");
 });
+
+test("generic: utm_* stripped from links and images; lists in table cells joined with '; '", () => {
+  const doc = new JSDOM(
+    '<!doctype html><html><head><title>T</title></head><body><main><p>' + "Words here. ".repeat(30) +
+      '<a href="https://shop.example.com/p?id=7&utm_source=news&UTM_Medium=mail#top">product</a>' +
+      '<img alt="pic" src="https://img.example.com/a.png?utm_campaign=x"></p>' +
+      "<table><tr><th>K</th><th>V</th></tr><tr><td>x</td><td><ol><li>one</li><li>two</li></ol></td></tr></table></main></body></html>",
+    { url: "https://blog.example.com/" }
+  ).window.document;
+  const md = X.capture(doc).markdown;
+  assert.match(md, /\[product\]\(https:\/\/shop\.example\.com\/p\?id=7#top\)/);
+  assert.match(md, /!\[pic\]\(https:\/\/img\.example\.com\/a\.png\)/);
+  assert.match(md, /^\| x \| one; two \|$/m);
+});

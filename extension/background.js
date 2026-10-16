@@ -167,15 +167,25 @@ function resultOf(results) {
   return res.result;
 }
 
+// Runs in the page: site preparation (YouTube transcript panel) unless text
+// is selected, then the capture.
+async function pageCapture(selText) {
+  const sel = document.getSelection();
+  const hasSelection = !!selText || !!(sel && !sel.isCollapsed && sel.toString().trim());
+  let prep = {};
+  if (!hasSelection) {
+    try {
+      prep = await globalThis.STCSites.prepare(document);
+    } catch (_) {
+      prep = {};
+    }
+  }
+  return globalThis.STCExtract.capture(document, { selectionText: selText, transcript: prep.transcript });
+}
+
 async function extractFromTab(tabId, selectionText) {
-  await browser.scripting.executeScript({ target: { tabId }, files: ["md.js", "extract.js"] });
-  return resultOf(
-    await browser.scripting.executeScript({
-      target: { tabId },
-      func: (selText) => globalThis.STCExtract.capture(document, { selectionText: selText }),
-      args: [selectionText],
-    })
-  );
+  await browser.scripting.executeScript({ target: { tabId }, files: ["md.js", "sites.js", "extract.js"] });
+  return resultOf(await browser.scripting.executeScript({ target: { tabId }, func: pageCapture, args: [selectionText] }));
 }
 
 // Runs in the page: expand, then capture. Only clicks the page's own controls.
@@ -213,7 +223,7 @@ async function expandAndSend(tab, opts) {
   running.add(tabId);
   setBusyBadge(tabId);
   try {
-    await browser.scripting.executeScript({ target: { tabId }, files: ["md.js", "extract.js", "expand.js"] });
+    await browser.scripting.executeScript({ target: { tabId }, files: ["md.js", "sites.js", "extract.js", "expand.js"] });
     const speed = await getSetting(EXPAND_SPEED_KEY, "fast");
     const capture = resultOf(await browser.scripting.executeScript({ target: { tabId }, func: pageExpandAndCapture, args: [speed] }));
     running.delete(tabId);
@@ -575,7 +585,7 @@ async function startPicker(tab, opts) {
     } catch (_) {
       /* storage unavailable: use the default */
     }
-    await browser.scripting.executeScript({ target: { tabId }, files: ["md.js", "extract.js", "capture.js", "picker.js"] });
+    await browser.scripting.executeScript({ target: { tabId }, files: ["md.js", "sites.js", "extract.js", "capture.js", "picker.js"] });
     const state = resultOf(await browser.scripting.executeScript({ target: { tabId }, func: pageStartPicker, args: [last] }));
     if (state === "started") setBusyBadge(tabId, "pick an area (Esc to cancel)");
     else clearBadge(tabId);
@@ -647,7 +657,7 @@ async function sendSnapshot(tab, opts) {
     setBusyBadge(tabId, "saving the page as a single file");
     const maxMb = Number(await getSetting(SNAPSHOT_MAX_KEY, 50)) || 50;
     const maxBytes = maxMb * 1024 * 1024;
-    await browser.scripting.executeScript({ target: { tabId }, files: ["md.js", "extract.js", "snapshot.js"] });
+    await browser.scripting.executeScript({ target: { tabId }, files: ["md.js", "sites.js", "extract.js", "snapshot.js"] });
     const { result, cap } = resultOf(
       await browser.scripting.executeScript({ target: { tabId }, func: pageSnapshot, args: [maxBytes] })
     );
@@ -719,7 +729,7 @@ async function startNoteBox(tab) {
   const tabId = tab.id;
   try {
     const last = await getSetting(NOTE_KIND_KEY, "page");
-    await browser.scripting.executeScript({ target: { tabId }, files: ["md.js", "extract.js", "notebox.js"] });
+    await browser.scripting.executeScript({ target: { tabId }, files: ["md.js", "sites.js", "extract.js", "notebox.js"] });
     const state = resultOf(await browser.scripting.executeScript({ target: { tabId }, func: pageStartNoteBox, args: [last] }));
     if (state === "started") setBusyBadge(tabId, "write a note (Esc to cancel)");
     else clearBadge(tabId);
@@ -951,7 +961,7 @@ async function scrollAndSend(tab, opts) {
   running.add(tabId);
   setBusyBadge(tabId, "scrolling to load (click or Esc to stop)");
   try {
-    await browser.scripting.executeScript({ target: { tabId }, files: ["md.js", "extract.js", "expand.js", "scroll.js"] });
+    await browser.scripting.executeScript({ target: { tabId }, files: ["md.js", "sites.js", "extract.js", "expand.js", "scroll.js"] });
     const capture = resultOf(await browser.scripting.executeScript({ target: { tabId }, func: pageScrollAndCapture }));
     running.delete(tabId);
     await deliver(tabId, capture, { note: o.note });

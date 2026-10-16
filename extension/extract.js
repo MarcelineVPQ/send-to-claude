@@ -13,6 +13,9 @@
 
   const MD =
     typeof module !== "undefined" && module.exports ? require("./md.js") : root.STCMarkdown;
+  // Site readers (sites.js); looked up at call time in the page.
+  const sites = () =>
+    typeof module !== "undefined" && module.exports ? require("./sites.js") : root.STCSites;
 
   function text(el) {
     return el ? el.textContent.replace(/[\s ]+/g, " ").trim() : "";
@@ -408,6 +411,12 @@
           notes.push(fn.name + " failed: " + e.message);
         }
       }
+    }
+
+    const Sites = sites();
+    if (Sites) {
+      const res = Sites.read(doc, info, { transcript: opts.transcript }, notes);
+      if (res) return finish(res, notes);
     }
 
     return finish(extractGeneric(doc), notes);

@@ -61,14 +61,26 @@
     return m[1] + marker + m[2] + marker + m[3];
   }
 
+  /** Drop utm_* tracking parameters from an absolute http(s) URL. */
+  function stripTracking(url) {
+    if (!/^https?:/i.test(url) || !/[?&]utm_/i.test(url)) return url;
+    try {
+      const u = new URL(url);
+      for (const k of Array.from(u.searchParams.keys())) if (/^utm_/i.test(k)) u.searchParams.delete(k);
+      return u.href;
+    } catch (_) {
+      return url;
+    }
+  }
+
   function absUrl(el, attr) {
     // el.href / el.src are already resolved against the document base URL.
     const prop = el[attr];
-    if (typeof prop === "string" && prop) return prop;
+    if (typeof prop === "string" && prop) return stripTracking(prop);
     const raw = el.getAttribute(attr);
     if (!raw) return "";
     try {
-      return new URL(raw, el.ownerDocument && el.ownerDocument.baseURI).href;
+      return stripTracking(new URL(raw, el.ownerDocument && el.ownerDocument.baseURI).href);
     } catch (_) {
       return raw;
     }
@@ -84,7 +96,7 @@
     const lazy = el.getAttribute("data-src") || el.getAttribute("data-lazy-src");
     if ((!src || src.startsWith("data:")) && lazy) {
       try {
-        src = new URL(lazy, el.ownerDocument.baseURI).href;
+        src = stripTracking(new URL(lazy, el.ownerDocument.baseURI).href);
       } catch (_) {
         src = lazy;
       }
@@ -208,8 +220,14 @@
       return items.length ? [items.join("\n")] : [];
     }
 
+    // Lists inside a cell become "a; b; c" (a Markdown table cell is one line).
     function cellText(cell) {
-      return collapse(blocks(cell).join(" ")).trim().replace(/\|/g, "\\|");
+      const parts = blocks(cell).map((b) =>
+        /^(?:[-*]|\d+\.) /.test(b)
+          ? b.split("\n").map((l) => l.replace(/^\s*(?:[-*]|\d+\.)\s+/, "").trim()).filter(Boolean).join("; ")
+          : b
+      );
+      return collapse(parts.join(" ")).trim().replace(/\|/g, "\\|");
     }
 
     function tableBlock(el) {
@@ -414,7 +432,7 @@
     return makeStem(title, date) + ".md";
   }
 
-  const api = { htmlToMarkdown, frontMatter, buildDocument, slugify, makeStem, makeFilename, isBlock, cleanTitle, cleanNote, noteBlock };
+  const api = { htmlToMarkdown, frontMatter, buildDocument, slugify, makeStem, makeFilename, isBlock, cleanTitle, cleanNote, noteBlock, stripTracking };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.STCMarkdown = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);
