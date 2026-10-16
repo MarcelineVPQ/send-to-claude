@@ -333,8 +333,22 @@
     return lines.join("\n");
   }
 
+  /** Tidy a user note: trimmed, CRLF -> LF, at most 4000 characters. */
+  function cleanNote(note) {
+    const t = String(note || "").replace(/\r\n?/g, "\n").trim();
+    return t.length > 4000 ? t.slice(0, 4000) + "…" : t;
+  }
+
+  /** The note as a quote block for the top of the body ("" when empty). */
+  function noteBlock(note) {
+    const t = cleanNote(note);
+    if (!t) return "";
+    return "> **Note:** " + t.split("\n").join("\n> ") + "\n\n";
+  }
+
   /**
    * Build the whole Markdown file from a capture result (see extract.js).
+   * extra: { savedVia, note }
    */
   function buildDocument(capture, capturedAt, extra) {
     const x = extra || {};
@@ -343,6 +357,7 @@
       title: capture.title,
       site: capture.site,
       captured_at: capturedAt,
+      note: cleanNote(x.note) || null,
       extractor: capture.extractor,
     };
     for (const [k, v] of Object.entries(capture.meta || {})) fields[k] = v;
@@ -351,7 +366,7 @@
     // Skip our heading when the content already opens with its own H1.
     const heading =
       capture.title && !/^# /.test(body) ? "# " + capture.title.replace(/\s+/g, " ").trim() + "\n\n" : "";
-    return frontMatter(fields) + "\n\n" + heading + body + "\n";
+    return frontMatter(fields) + "\n\n" + noteBlock(x.note) + heading + body + "\n";
   }
 
   function slugify(text, maxLength) {
@@ -399,7 +414,7 @@
     return makeStem(title, date) + ".md";
   }
 
-  const api = { htmlToMarkdown, frontMatter, buildDocument, slugify, makeStem, makeFilename, isBlock, cleanTitle };
+  const api = { htmlToMarkdown, frontMatter, buildDocument, slugify, makeStem, makeFilename, isBlock, cleanTitle, cleanNote, noteBlock };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.STCMarkdown = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);

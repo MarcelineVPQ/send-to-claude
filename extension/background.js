@@ -23,6 +23,7 @@ const MENU_PAGE_SHOT = "page-and-shot";
 const MENU_PICK = "pick-area";
 const MENU_SNAPSHOT = "snapshot";
 const MENU_SETTINGS = "settings";
+const MENU_NOTE = "send-with-note";
 const BADGE_MS = 2000;
 const DEFAULT_TITLE = "Send to Claude";
 
@@ -33,6 +34,7 @@ const running = new Set();
 // right-click the toolbar button (Firefox allows 6 there).
 const MENU_ITEMS = [
   { id: MENU_SEND, title: "Send to Claude", contexts: ["page", "selection"] },
+  { id: MENU_NOTE, title: "Send with note…", contexts: ["page", "selection"], action: true },
   { id: MENU_EXPAND, title: "Expand all, then send to Claude", contexts: ["page"], action: true },
   { id: MENU_SHOT_VISIBLE, title: "Send screenshot (visible)", contexts: ["page"], action: true },
   { id: MENU_SHOT_FULL, title: "Send screenshot (full page)", contexts: ["page"], action: true },
@@ -61,6 +63,7 @@ browser.action.onClicked.addListener((tab) => {
 
 // One table for menu items and keyboard commands (same ids).
 const ACTIONS = {
+  [MENU_NOTE]: (tab) => startNoteBox(tab),
   [MENU_EXPAND]: (tab) => expandAndSend(tab),
   [MENU_SHOT_VISIBLE]: (tab) => sendScreenshot(tab, "visible"),
   [MENU_SHOT_FULL]: (tab) => sendScreenshot(tab, "full-page"),
@@ -186,9 +189,10 @@ async function pageExpandAndCapture(speed) {
   return cap;
 }
 
-async function expandAndSend(tab) {
+async function expandAndSend(tab, opts) {
   if (!tab || tab.id === undefined) return;
   const tabId = tab.id;
+  const o = opts || {};
   running.add(tabId);
   setBusyBadge(tabId);
   try {
@@ -196,7 +200,7 @@ async function expandAndSend(tab) {
     const speed = await getSetting(EXPAND_SPEED_KEY, "fast");
     const capture = resultOf(await browser.scripting.executeScript({ target: { tabId }, func: pageExpandAndCapture, args: [speed] }));
     running.delete(tabId);
-    await deliver(tabId, capture);
+    await deliver(tabId, capture, { note: o.note });
   } catch (e) {
     running.delete(tabId);
     console.error("Send to Claude (expand) failed:", e);
@@ -320,7 +324,7 @@ async function deliver(tabId, capture, opts) {
       markdown: (capture.markdown || "") + STCCapture.screenshotFooter(o.images),
     });
   }
-  const build = (via) => STCMarkdown.buildDocument(capture, now.toISOString(), { savedVia: via });
+  const build = (via) => STCMarkdown.buildDocument(capture, now.toISOString(), { savedVia: via, note: o.note });
   const [saved, copied] = await Promise.allSettled([
     sink.save(filename, build, "markdown", groupOf(stem)),
     o.noClipboard ? Promise.resolve(true) : copyText(build(sink.via)),
@@ -334,11 +338,12 @@ async function deliver(tabId, capture, opts) {
   return { filename, name: saved.value.name, via: saved.value.via };
 }
 
-async function sendTab(tab, selectionText) {
+async function sendTab(tab, selectionText, opts) {
   if (!tab || tab.id === undefined) return;
   const tabId = tab.id;
+  const o = opts || {};
   try {
-    await deliver(tabId, await extractFromTab(tabId, selectionText));
+    await deliver(tabId, o.capture || (await extractFromTab(tabId, selectionText)), { note: o.note });
   } catch (e) {
     console.error("Send to Claude failed:", e);
     showBadge(tabId, false, "failed: " + ((e && e.message) || e));
@@ -439,6 +444,7 @@ async function saveShotCompanion(info, stem, shot, names, now, extra, sink) {
         requested: shot.requested,
         truncated: shot.truncated,
         savedVia: via,
+        note: extra && extra.note,
       },
       extra
     )
@@ -451,9 +457,10 @@ function shotSummary(names, shot) {
   return names.length + " PNG" + (names.length > 1 ? "s" : "") + (shot.truncated ? " (truncated)" : "");
 }
 
-async function sendScreenshot(tab, mode) {
+async function sendScreenshot(tab, mode, opts) {
   if (!tab || tab.id === undefined) return;
   const tabId = tab.id;
+  const o = opts || {};
   try {
     if (mode === "full-page") setBusyBadge(tabId, "capturing full page");
     const shot = mode === "full-page" ? await grabFullPage(tab) : await grabVisible(tab);
@@ -462,7 +469,7 @@ async function sendScreenshot(tab, mode) {
     const stem = STCMarkdown.makeStem(info.title || info.site, now);
     const sink = newSink();
     const names = await savePngs(stem, shot, sink);
-    const md = await saveShotCompanion(info, stem, shot, names, now, null, sink);
+    const md = await saveShotCompanion(info, stem, shot, names, now, { note: o.note }, sink);
     showBadge(tabId, true, "saved " + md + " + " + shotSummary(names, shot) + " " + sink.describe());
   } catch (e) {
     console.error("Send to Claude (screenshot) failed:", e);
@@ -535,9 +542,15 @@ function pageStartPicker(lastAction) {
   return "started";
 }
 
-async function startPicker(tab) {
+// Notes waiting for a picker started from "Send with note…", by tab.
+const pendingNotes = new Map();
+
+async function startPicker(tab, opts) {
   if (!tab || tab.id === undefined) return;
   const tabId = tab.id;
+  const o = opts || {};
+  if (o.note) pendingNotes.set(tabId, o.note);
+  else pendingNotes.delete(tabId);
   try {
     let last = "text";
     try {
@@ -557,6 +570,8 @@ async function startPicker(tab) {
 
 async function handlePicked(tab, msg) {
   const tabId = tab.id;
+  const note = pendingNotes.get(tabId);
+  pendingNotes.delete(tabId);
   if (msg.action === "cancel") return clearBadge(tabId);
   if (msg.action === "error") throw new Error(msg.error);
   if (!["text", "shot", "both"].includes(msg.action)) return;
@@ -566,7 +581,7 @@ async function handlePicked(tab, msg) {
   const now = new Date();
   const stem = STCMarkdown.makeStem(info.title || info.site, now);
   if (msg.action === "text") {
-    await deliver(tabId, msg.capture, { now, stem });
+    await deliver(tabId, msg.capture, { now, stem, note });
     return;
   }
   if (!msg.rect) throw new Error("the picked element has no visible area");
@@ -575,9 +590,9 @@ async function handlePicked(tab, msg) {
   const sink = newSink();
   const names = await savePngs(stem, shot, sink);
   if (msg.action === "both") {
-    await deliver(tabId, msg.capture, { now, stem, images: names, sink });
+    await deliver(tabId, msg.capture, { now, stem, images: names, sink, note });
   } else {
-    const md = await saveShotCompanion(info, stem, shot, names, now, { element: msg.element }, sink);
+    const md = await saveShotCompanion(info, stem, shot, names, now, { element: msg.element, note }, sink);
     showBadge(tabId, true, "saved " + md + " + " + shotSummary(names, shot) + " " + sink.describe());
   }
 }
@@ -652,3 +667,66 @@ async function sendSnapshot(tab, opts) {
     showBadge(tabId, false, "snapshot failed: " + ((e && e.message) || e));
   }
 }
+
+/* ---------- "Send with note…" ---------- */
+
+const NOTE_KIND_KEY = "noteLastKind";
+
+// Runs in the page: show the note box (or close an open one).
+function pageStartNoteBox(lastKind) {
+  if (globalThis.STCNoteBoxActive) {
+    globalThis.STCNoteBoxActive.cancel();
+    return "cancelled";
+  }
+  const nextFrame = () => new Promise((r) => requestAnimationFrame(() => r()));
+  globalThis.STCNoteBox.start(document, {
+    lastKind,
+    isReddit: /(^|\.)reddit\.com$/i.test(location.hostname),
+    readSelection: () => {
+      const sel = document.getSelection();
+      if (!sel || sel.isCollapsed || !sel.toString().trim()) return null;
+      return globalThis.STCExtract.capture(document, {});
+    },
+    onDone: async (kind, note, selection) => {
+      // Let the page repaint without the box before any screenshot.
+      await nextFrame();
+      await nextFrame();
+      browser.runtime.sendMessage({ type: "stc-note", kind, note, selection }).catch(() => {});
+    },
+  });
+  return "started";
+}
+
+async function startNoteBox(tab) {
+  if (!tab || tab.id === undefined) return;
+  const tabId = tab.id;
+  try {
+    const last = await getSetting(NOTE_KIND_KEY, "page");
+    await browser.scripting.executeScript({ target: { tabId }, files: ["md.js", "extract.js", "notebox.js"] });
+    const state = resultOf(await browser.scripting.executeScript({ target: { tabId }, func: pageStartNoteBox, args: [last] }));
+    if (state === "started") setBusyBadge(tabId, "write a note (Esc to cancel)");
+    else clearBadge(tabId);
+  } catch (e) {
+    console.error("Send to Claude (note) failed:", e);
+    showBadge(tabId, false, "note box failed: " + ((e && e.message) || e));
+  }
+}
+
+// What each kind in the note box runs, with the note.
+const NOTE_ACTIONS = {
+  page: (tab, note, selection) => sendTab(tab, null, { note, capture: selection || null }),
+  "shot-visible": (tab, note) => sendScreenshot(tab, "visible", { note }),
+  "shot-full": (tab, note) => sendScreenshot(tab, "full-page", { note }),
+  snapshot: (tab, note) => sendSnapshot(tab, { note }),
+  pick: (tab, note) => startPicker(tab, { note }),
+  expand: (tab, note) => expandAndSend(tab, { note }),
+};
+
+browser.runtime.onMessage.addListener((msg, sender) => {
+  if (!msg || msg.type !== "stc-note" || !sender.tab) return;
+  const tab = sender.tab;
+  if (msg.kind === "cancel" || !NOTE_ACTIONS[msg.kind]) return clearBadge(tab.id);
+  browser.storage.local.set({ [NOTE_KIND_KEY]: msg.kind }).catch(() => {});
+  clearBadge(tab.id);
+  NOTE_ACTIONS[msg.kind](tab, msg.note, msg.selection);
+});

@@ -52,6 +52,12 @@
       },
       "description": "Send this page to Claude"
     },
+    "send-with-note": {
+      "suggested_key": {
+        "default": "Ctrl+Alt+N"
+      },
+      "description": "Send to Claude with a note"
+    },
     "expand-and-send": {
       "suggested_key": {
         "default": "Ctrl+Shift+U"

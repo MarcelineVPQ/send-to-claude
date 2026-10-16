@@ -434,7 +434,7 @@
       site: info.site,
       captured_at: info.capturedAt,
       kind: "snapshot",
-      note: info.note || null,
+      note: MD.cleanNote(info.note) || null,
       file: r.tooLarge ? null : info.file,
       bytes: r.bytes,
       size_cap_mb: Math.round((info.maxBytes || DEFAULT_MAX_BYTES) / 1048576),
@@ -449,7 +449,7 @@
       warnings: r.warnings,
     };
     const out = [MD.frontMatter(fields), ""];
-    if (info.note) out.push("> **Note:** " + String(info.note).trim().replace(/\n/g, "\n> "), "");
+    if (info.note) out.push(MD.noteBlock(info.note).trim(), "");
     if (info.title) out.push("# " + String(info.title).replace(/\s+/g, " ").trim(), "");
     if (r.tooLarge) out.push("**The snapshot was not saved:** " + r.warnings[r.warnings.length - 1] + ".", "");
     else out.push("Single-file snapshot: [" + info.file + "](" + String(info.file).replace(/[()\s]/g, encodeURIComponent) + ")", "");

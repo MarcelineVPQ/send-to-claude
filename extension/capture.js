@@ -173,6 +173,7 @@
       title: info.title,
       site: info.site,
       captured_at: info.capturedAt,
+      note: MD.cleanNote(info.note) || null,
       kind: "screenshot",
       mode: info.mode,
       tiles: images.length,
@@ -188,6 +189,7 @@
       images,
     };
     const out = [MD.frontMatter(fields), ""];
+    if (info.note) out.push(MD.noteBlock(info.note).trim(), "");
     const label = MODE_LABEL[info.mode] || "screenshot";
     if (info.title) out.push("# " + String(info.title).replace(/\s+/g, " ").trim(), "");
     out.push("Screenshot (" + label + ")" + (images.length > 1 ? ", " + images.length + " tiles from top to bottom" : "") + ".", "");
