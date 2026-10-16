@@ -159,6 +159,29 @@ function showBadge(tabId, ok, message) {
   );
 }
 
+/**
+ * Keep this (non-persistent) background page awake during a long wait: a
+ * small heartbeat in the tab sends a message every 5 s, like the expand
+ * loop does. Returns a function that stops it. Best effort.
+ */
+async function keepAlive(tabId) {
+  try {
+    await browser.scripting.executeScript({
+      target: { tabId },
+      func: () => {
+        clearInterval(globalThis.STCKeepAlive);
+        globalThis.STCKeepAlive = setInterval(() => browser.runtime.sendMessage({ type: "stc-alive" }).catch(() => {}), 5000);
+      },
+    });
+  } catch (_) {
+    return () => {};
+  }
+  return () =>
+    browser.scripting
+      .executeScript({ target: { tabId }, func: () => clearInterval(globalThis.STCKeepAlive) })
+      .catch(() => {});
+}
+
 function resultOf(results) {
   const res = results && results[0];
   if (!res) throw new Error("no result from page");
@@ -534,7 +557,7 @@ function clearBadge(tabId) {
 
 // Runs in the page. Starts the overlay (or cancels a running one) and
 // returns at once; the choice comes back later as an "stc-picked" message.
-function pageStartPicker(lastAction) {
+function pageStartPicker(lastAction, note) {
   if (globalThis.STCPickerActive) {
     globalThis.STCPickerActive.cancel();
     return "cancelled";
@@ -548,7 +571,7 @@ function pageStartPicker(lastAction) {
       try {
         const r = el.getBoundingClientRect();
         const element = globalThis.STCPicker.describeElement(el, r);
-        const msg = { action, element };
+        const msg = { action, element, note };
         const doc = document;
         msg.page = { url: doc.URL, title: globalThis.STCMarkdown.cleanTitle(doc.title, location.hostname), site: location.hostname };
         if (action !== "shot") msg.capture = globalThis.STCExtract.captureElement(doc, el, { element });
@@ -569,15 +592,10 @@ function pageStartPicker(lastAction) {
   return "started";
 }
 
-// Notes waiting for a picker started from "Send with note…", by tab.
-const pendingNotes = new Map();
-
 async function startPicker(tab, opts) {
   if (!tab || tab.id === undefined) return;
   const tabId = tab.id;
   const o = opts || {};
-  if (o.note) pendingNotes.set(tabId, o.note);
-  else pendingNotes.delete(tabId);
   try {
     let last = "text";
     try {
@@ -586,7 +604,7 @@ async function startPicker(tab, opts) {
       /* storage unavailable: use the default */
     }
     await browser.scripting.executeScript({ target: { tabId }, files: ["md.js", "sites.js", "extract.js", "capture.js", "picker.js"] });
-    const state = resultOf(await browser.scripting.executeScript({ target: { tabId }, func: pageStartPicker, args: [last] }));
+    const state = resultOf(await browser.scripting.executeScript({ target: { tabId }, func: pageStartPicker, args: [last, o.note || ""] }));
     if (state === "started") setBusyBadge(tabId, "pick an area (Esc to cancel)");
     else clearBadge(tabId);
   } catch (e) {
@@ -597,8 +615,9 @@ async function startPicker(tab, opts) {
 
 async function handlePicked(tab, msg) {
   const tabId = tab.id;
-  const note = pendingNotes.get(tabId);
-  pendingNotes.delete(tabId);
+  // The note (from "Send with note…") travels through the page, so it
+  // survives the background page being suspended while you pick.
+  const note = msg.note || "";
   if (msg.action === "cancel") return clearBadge(tabId);
   if (msg.action === "error") throw new Error(msg.error);
   if (!["text", "shot", "both"].includes(msg.action)) return;
@@ -796,6 +815,16 @@ async function sendOneOrMany(tab, selectionText) {
 
 async function sendTabs(activeTab, tabs) {
   const tabId = activeTab.id;
+  const stopKeepAlive = await keepAlive(tabId);
+  try {
+    await sendTabsInner(activeTab, tabs);
+  } finally {
+    stopKeepAlive();
+  }
+}
+
+async function sendTabsInner(activeTab, tabs) {
+  const tabId = activeTab.id;
   const now = new Date();
   const sink = newSink();
   const items = [];
@@ -879,9 +908,11 @@ async function sendLinkedFile(tab, info, opts) {
   const url = info && info.linkUrl;
   if (!tab || !url) return;
   const tabId = tab.id;
+  let stopKeepAlive = () => {};
   try {
     if (!/^(https?|ftp):/i.test(url)) throw new Error("only http(s) links can be downloaded");
     setBusyBadge(tabId, "downloading the linked file");
+    stopKeepAlive = await keepAlive(tabId);
     const now = new Date();
     const guess = STCCapture.linkedFileName(url);
     const stem = STCMarkdown.makeStem(guess.base, now);
@@ -919,6 +950,8 @@ async function sendLinkedFile(tab, info, opts) {
   } catch (e) {
     console.error("Send to Claude (linked file) failed:", e);
     showBadge(tabId, false, "linked file failed: " + ((e && e.message) || e));
+  } finally {
+    stopKeepAlive();
   }
 }
 
