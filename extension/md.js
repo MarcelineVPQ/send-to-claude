@@ -319,7 +319,15 @@
     const lines = ["---"];
     for (const [key, value] of Object.entries(fields)) {
       if (value === null || value === undefined || value === "") continue;
-      lines.push(key + ": " + (typeof value === "number" ? String(value) : yamlString(value)));
+      if (Array.isArray(value)) {
+        if (!value.length) continue;
+        lines.push(key + ":");
+        for (const v of value) lines.push("  - " + (typeof v === "number" ? String(v) : yamlString(v)));
+      } else if (typeof value === "number" || typeof value === "boolean") {
+        lines.push(key + ": " + String(value));
+      } else {
+        lines.push(key + ": " + yamlString(value));
+      }
     }
     lines.push("---");
     return lines.join("\n");
@@ -361,16 +369,21 @@
     return String(n).padStart(2, "0");
   }
 
-  /** "claude-inbox/YYYY-MM-DD-HHMM-<slug>.md", local time. */
-  function makeFilename(title, date) {
+  /** "claude-inbox/YYYY-MM-DD-HHMM-<slug>", local time, no extension. */
+  function makeStem(title, date) {
     const d = date || new Date();
     const stamp =
       d.getFullYear() + "-" + pad2(d.getMonth() + 1) + "-" + pad2(d.getDate()) + "-" +
       pad2(d.getHours()) + pad2(d.getMinutes());
-    return "claude-inbox/" + stamp + "-" + slugify(title) + ".md";
+    return "claude-inbox/" + stamp + "-" + slugify(title);
   }
 
-  const api = { htmlToMarkdown, frontMatter, buildDocument, slugify, makeFilename, isBlock };
+  /** "claude-inbox/YYYY-MM-DD-HHMM-<slug>.md", local time. */
+  function makeFilename(title, date) {
+    return makeStem(title, date) + ".md";
+  }
+
+  const api = { htmlToMarkdown, frontMatter, buildDocument, slugify, makeStem, makeFilename, isBlock };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.STCMarkdown = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);

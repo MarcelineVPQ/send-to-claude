@@ -2,25 +2,42 @@
  * background.js - runs only when the user clicks the toolbar button, a menu
  * item or a keyboard shortcut. Injects md.js + extract.js (+ expand.js) into
  * that tab, saves the Markdown to Downloads/claude-inbox/ and copies it to
- * the clipboard. No network requests, no telemetry.
+ * the clipboard. Screenshots come from tabs.captureVisibleTab / captureTab
+ * and are saved as PNGs next to a small Markdown companion.
+ * No network requests, no telemetry.
  *
- * STCMarkdown (md.js) is loaded before this file (manifest background.scripts).
+ * STCMarkdown (md.js) and STCCapture (capture.js) are loaded before this file
+ * (manifest background.scripts).
  */
-/* global STCMarkdown */
+/* global STCMarkdown, STCCapture */
 "use strict";
 
 const MENU_SEND = "send-to-claude";
 const MENU_EXPAND = "expand-and-send";
+const MENU_SHOT_VISIBLE = "shot-visible";
+const MENU_SHOT_FULL = "shot-full";
+const MENU_PAGE_SHOT = "page-and-shot";
 const BADGE_MS = 2000;
 const DEFAULT_TITLE = "Send to Claude";
 
 // Tabs with an "expand all" run in progress. A second click cancels it.
 const running = new Set();
 
+// Page context menu items; the ones marked `action` also appear when you
+// right-click the toolbar button (Firefox allows 6 there).
+const MENU_ITEMS = [
+  { id: MENU_SEND, title: "Send to Claude", contexts: ["page", "selection"] },
+  { id: MENU_EXPAND, title: "Expand all, then send to Claude", contexts: ["page"], action: true },
+  { id: MENU_SHOT_VISIBLE, title: "Send screenshot (visible)", contexts: ["page"], action: true },
+  { id: MENU_SHOT_FULL, title: "Send screenshot (full page)", contexts: ["page"], action: true },
+  { id: MENU_PAGE_SHOT, title: "Send page + screenshot", contexts: ["page"], action: true },
+];
+
 function createMenus() {
   browser.menus.removeAll().then(() => {
-    browser.menus.create({ id: MENU_SEND, title: "Send to Claude", contexts: ["page", "selection"] });
-    browser.menus.create({ id: MENU_EXPAND, title: "Expand all, then send to Claude", contexts: ["page"] });
+    for (const m of MENU_ITEMS) {
+      browser.menus.create({ id: m.id, title: m.title, contexts: m.action ? m.contexts.concat("action") : m.contexts });
+    }
   });
 }
 
@@ -33,19 +50,27 @@ browser.action.onClicked.addListener((tab) => {
   else sendTab(tab, null);
 });
 
+// One table for menu items and keyboard commands (same ids).
+const ACTIONS = {
+  [MENU_EXPAND]: (tab) => expandAndSend(tab),
+  [MENU_SHOT_VISIBLE]: (tab) => sendScreenshot(tab, "visible"),
+  [MENU_SHOT_FULL]: (tab) => sendScreenshot(tab, "full-page"),
+  [MENU_PAGE_SHOT]: (tab) => sendPageAndScreenshot(tab),
+};
+
 browser.menus.onClicked.addListener((info, tab) => {
   if (!tab) return;
   if (running.has(tab.id)) return cancelExpand(tab.id);
   if (info.menuItemId === MENU_SEND) sendTab(tab, info.selectionText || null);
-  else if (info.menuItemId === MENU_EXPAND) expandAndSend(tab);
+  else if (ACTIONS[info.menuItemId]) ACTIONS[info.menuItemId](tab);
 });
 
 browser.commands.onCommand.addListener(async (name, tab) => {
-  if (name !== "expand-and-send") return;
+  if (!ACTIONS[name]) return;
   if (!tab) [tab] = await browser.tabs.query({ active: true, currentWindow: true });
   if (!tab) return;
   if (running.has(tab.id)) cancelExpand(tab.id);
-  else expandAndSend(tab);
+  else ACTIONS[name](tab);
 });
 
 // Progress from the page during an expand run (also keeps this page awake).
@@ -61,11 +86,13 @@ browser.runtime.onMessage.addListener((msg, sender) => {
 
 const badgeTimers = new Map();
 
-function setBusyBadge(tabId) {
+function setBusyBadge(tabId, status) {
   clearTimeout(badgeTimers.get(tabId));
   browser.action.setBadgeBackgroundColor({ color: "#1565c0", tabId }).catch(() => {});
   browser.action.setBadgeText({ text: "…", tabId }).catch(() => {});
-  browser.action.setTitle({ title: DEFAULT_TITLE + " - expanding (click or Esc to stop)", tabId }).catch(() => {});
+  browser.action
+    .setTitle({ title: DEFAULT_TITLE + " - " + (status || "expanding (click or Esc to stop)"), tabId })
+    .catch(() => {});
 }
 
 function showBadge(tabId, ok, message) {
@@ -163,8 +190,9 @@ function cancelExpand(tabId) {
     .catch(() => {});
 }
 
-function saveFile(markdown, filename) {
-  const blob = new Blob([markdown], { type: "text/markdown;charset=utf-8" });
+// Saves a string (as Markdown) or a Blob. Resolves with the download id.
+function saveFile(content, filename) {
+  const blob = content instanceof Blob ? content : new Blob([content], { type: "text/markdown;charset=utf-8" });
   const url = URL.createObjectURL(blob);
   let revoked = false;
   const revoke = () => {
@@ -216,14 +244,42 @@ async function copyText(markdown) {
   }
 }
 
-async function deliver(tabId, capture) {
-  const now = new Date();
+// The name Firefox actually used (conflictAction "uniquify" may add "(1)").
+async function savedName(id, requested) {
+  try {
+    const [item] = await browser.downloads.search({ id });
+    if (item && item.filename) return STCCapture.basename(item.filename);
+  } catch (_) {
+    /* fall back to the requested name */
+  }
+  return STCCapture.basename(requested);
+}
+
+/**
+ * Save a Markdown capture (and copy it). opts.now / opts.stem keep the name
+ * in step with screenshots saved alongside; opts.images links them.
+ */
+async function deliver(tabId, capture, opts) {
+  const o = opts || {};
+  const now = o.now || new Date();
+  const filename = (o.stem || STCMarkdown.makeStem(capture.title || capture.site, now)) + ".md";
+  if (o.images && o.images.length) {
+    capture = Object.assign({}, capture, {
+      meta: Object.assign({}, capture.meta, { screenshots: o.images }),
+      markdown: (capture.markdown || "") + STCCapture.screenshotFooter(o.images),
+    });
+  }
   const markdown = STCMarkdown.buildDocument(capture, now.toISOString());
-  const filename = STCMarkdown.makeFilename(capture.title || capture.site, now);
   const [saved, copied] = await Promise.allSettled([saveFile(markdown, filename), copyText(markdown)]);
   if (saved.status === "rejected") throw saved.reason;
   const clipOk = copied.status === "fulfilled" && copied.value;
-  showBadge(tabId, true, clipOk ? "saved " + filename : "saved " + filename + " (clipboard copy failed)");
+  const extra = o.images && o.images.length ? " + " + o.images.length + " screenshot" + (o.images.length > 1 ? "s" : "") : "";
+  showBadge(tabId, true, "saved " + filename + extra + (clipOk ? "" : " (clipboard copy failed)"));
+  return { filename, name: await savedNameSafe(saved.value, filename) };
+}
+
+function savedNameSafe(id, filename) {
+  return savedName(id, filename).catch(() => STCCapture.basename(filename));
 }
 
 async function sendTab(tab, selectionText) {
@@ -233,6 +289,147 @@ async function sendTab(tab, selectionText) {
     await deliver(tabId, await extractFromTab(tabId, selectionText));
   } catch (e) {
     console.error("Send to Claude failed:", e);
+    showBadge(tabId, false, "failed: " + ((e && e.message) || e));
+  }
+}
+
+/* ---------- screenshots ---------- */
+
+function pageInfoOf(tab) {
+  let site = "";
+  try {
+    site = new URL(tab.url || "").hostname;
+  } catch (_) {
+    /* about: pages */
+  }
+  return { url: tab.url || "", title: (tab.title || "").replace(/\s+/g, " ").trim(), site };
+}
+
+async function measureTab(tabId) {
+  await browser.scripting.executeScript({ target: { tabId }, files: ["md.js", "capture.js"] });
+  return resultOf(
+    await browser.scripting.executeScript({ target: { tabId }, func: () => globalThis.STCCapture.measurePage(window) })
+  );
+}
+
+/** The visible viewport, at the screen's own pixel ratio. */
+async function grabVisible(tab) {
+  const dataUrl = await browser.tabs.captureVisibleTab(tab.windowId, { format: "png" });
+  let m = null;
+  try {
+    m = await measureTab(tab.id);
+  } catch (_) {
+    /* pages scripts cannot run on (about:, Reader View): metrics are optional */
+  }
+  const view = m && { x: m.scrollX, y: m.scrollY, width: m.viewportWidth, height: m.viewportHeight };
+  return {
+    mode: "visible",
+    dataUrls: [dataUrl],
+    tiles: view ? [view] : [],
+    page: m && { width: m.width, height: m.height },
+    captured: view,
+    scale: m ? m.dpr : null,
+    truncated: false,
+  };
+}
+
+/** A page-space rect, in tiles (see STCCapture.planCapture). */
+async function grabArea(tabId, area, mode, metrics) {
+  const plan = STCCapture.planCapture(area, { dpr: metrics.dpr });
+  if (!plan.tiles.length) throw new Error("nothing to capture (empty area)");
+  const dataUrls = [];
+  for (const rect of plan.tiles) {
+    dataUrls.push(await browser.tabs.captureTab(tabId, { format: "png", rect, scale: plan.scale }));
+  }
+  return {
+    mode,
+    dataUrls,
+    tiles: plan.tiles,
+    page: { width: metrics.width, height: metrics.height },
+    captured: plan.captured,
+    requested: plan.requested,
+    scale: plan.scale,
+    truncated: plan.truncated,
+  };
+}
+
+async function grabFullPage(tab) {
+  const m = await measureTab(tab.id);
+  return grabArea(tab.id, { x: 0, y: 0, width: m.width, height: m.height }, "full-page", m);
+}
+
+/** Save the PNGs; returns the names Firefox actually used. */
+async function savePngs(stem, shot) {
+  const files = STCCapture.shotFilenames(stem, shot.dataUrls.length);
+  const names = [];
+  for (let i = 0; i < files.length; i++) {
+    const blob = new Blob([STCCapture.dataUrlToBytes(shot.dataUrls[i])], { type: "image/png" });
+    shot.dataUrls[i] = null; // let the memory go
+    names.push(await savedName(await saveFile(blob, files[i]), files[i]));
+  }
+  return names;
+}
+
+async function saveShotCompanion(info, stem, shot, names, now, extra) {
+  const md = STCCapture.buildShotDocument(
+    Object.assign(
+      {
+        url: info.url,
+        title: info.title,
+        site: info.site,
+        capturedAt: now.toISOString(),
+        mode: shot.mode,
+        images: names,
+        tiles: shot.tiles,
+        scale: shot.scale,
+        page: shot.page,
+        captured: shot.captured,
+        requested: shot.requested,
+        truncated: shot.truncated,
+      },
+      extra
+    )
+  );
+  const filename = STCCapture.companionFilename(stem);
+  await saveFile(md, filename);
+  return filename;
+}
+
+function shotSummary(names, shot) {
+  return names.length + " PNG" + (names.length > 1 ? "s" : "") + (shot.truncated ? " (truncated)" : "");
+}
+
+async function sendScreenshot(tab, mode) {
+  if (!tab || tab.id === undefined) return;
+  const tabId = tab.id;
+  try {
+    if (mode === "full-page") setBusyBadge(tabId, "capturing full page");
+    const shot = mode === "full-page" ? await grabFullPage(tab) : await grabVisible(tab);
+    const info = pageInfoOf(tab);
+    const now = new Date();
+    const stem = STCMarkdown.makeStem(info.title || info.site, now);
+    const names = await savePngs(stem, shot);
+    const md = await saveShotCompanion(info, stem, shot, names, now);
+    showBadge(tabId, true, "saved " + md + " + " + shotSummary(names, shot));
+  } catch (e) {
+    console.error("Send to Claude (screenshot) failed:", e);
+    showBadge(tabId, false, "screenshot failed: " + ((e && e.message) || e));
+  }
+}
+
+/** The normal Markdown capture plus a visible screenshot, linked both ways. */
+async function sendPageAndScreenshot(tab) {
+  if (!tab || tab.id === undefined) return;
+  const tabId = tab.id;
+  try {
+    const shot = await grabVisible(tab);
+    const capture = await extractFromTab(tabId, null);
+    const now = new Date();
+    const stem = STCMarkdown.makeStem(capture.title || capture.site, now);
+    const names = await savePngs(stem, shot);
+    await deliver(tabId, capture, { now, stem, images: names });
+  } catch (e) {
+    console.error("Send to Claude (page + screenshot) failed:", e);
     showBadge(tabId, false, "failed: " + ((e && e.message) || e));
   }
 }

@@ -12,10 +12,55 @@ A small Firefox extension. You read a page in your own logged-in browser, click 
 |---|---|---|
 | Send to Claude | toolbar button; right-click → **Send to Claude** (page or selection) | **Ctrl+Shift+L** |
 | Expand all, then send | right-click → **Expand all, then send to Claude** | **Ctrl+Shift+U** |
+| Send screenshot (visible) | right-click → **Send screenshot (visible)** | **Ctrl+Alt+S** |
+| Send screenshot (full page) | right-click → **Send screenshot (full page)** | **Ctrl+Alt+F** |
+| Send page + screenshot | right-click → **Send page + screenshot** | none (set one if you like) |
 
-Both shortcuts can be changed in `about:addons` → gear icon → **Manage Extension Shortcuts**.
+Right-clicking the toolbar button lists the same actions (everything except the plain send, which is the left click).
+
+All shortcuts can be changed in `about:addons` → gear icon → **Manage Extension Shortcuts**.
 
 Why not Ctrl+Shift+Y: on Linux, Firefox already uses Ctrl+Shift+Y to open the Downloads library. Ctrl+Shift+U is free in Firefox, but if you ever enable IBus as an input method it uses Ctrl+Shift+U for Unicode entry; remap it then.
+
+Why Ctrl+Alt for screenshots: nearly every Ctrl+Shift letter is taken by Firefox or its DevTools (Ctrl+Shift+S is Firefox's own screenshot tool). Firefox's Ctrl+Alt shortcuts are R, X, U and Z, so S and F are free there, and KDE has no Ctrl+Alt+S/F by default (its Sleep is Meta+Ctrl+Alt+S). On Windows Ctrl+Alt acts as AltGr, so on layouts that type a character with AltGr+S or AltGr+F, remap these.
+
+## Screenshots
+
+- **Visible**: the part of the page you can see, at your screen's pixel ratio (`tabs.captureVisibleTab`).
+- **Full page**: the whole scrollable page (`tabs.captureTab` with a rectangle). The extension measures the page size, then captures it in vertical tiles of at most 4000 CSS px each, up to 30000 px in total; anything below that is cut off and the file says `truncated: true`. Scale is your screen's pixel ratio capped at 2, dropping to 1x for very large pages, and each tile stays under 16 megapixels so a PNG is a few MB at most. Pages that scroll inside an inner panel (Discord, Gmail) have no taller "page", so you get the visible area; lazy images that were never scrolled into view stay blank because the extension does not scroll.
+- **Page + screenshot**: the normal Markdown capture plus a visible screenshot, saved together. The page file lists the image under `screenshots:` in its front matter and links it at the end.
+
+Files (same naming as the Markdown captures):
+
+```
+claude-inbox/2026-10-15-1200-some-page-shot.png        one image
+claude-inbox/2026-10-15-1200-some-page-shot-01.png     tiles: -01, -02, ...
+claude-inbox/2026-10-15-1200-some-page-shot.md         companion, lists the images
+```
+
+The companion `.md` has front matter like this, then the images as Markdown image links (relative to the folder):
+
+```yaml
+---
+source: "https://…"
+title: "…"
+site: "www.example.com"
+captured_at: "2026-10-15T12:00:00.000Z"
+kind: "screenshot"
+mode: "full-page"          # visible | full-page | picker
+tiles: 3
+page_size: "1280x9500"     # CSS px
+area: "1280x9500 at 0,0"   # what was captured
+scale: 1
+truncated: false
+images:
+  - "2026-10-15-1200-some-page-shot-01.png"
+  - "2026-10-15-1200-some-page-shot-02.png"
+  - "2026-10-15-1200-some-page-shot-03.png"
+---
+```
+
+If Firefox renames a file because the name exists (`…-shot(1).png`), the companion lists the real name. Screenshots do not touch the clipboard; **Page + screenshot** copies the Markdown as usual.
 
 ## Expand all, then send
 
@@ -53,9 +98,21 @@ extractor: "generic-article"
 
 - Runs only when you click or press a shortcut. Nothing runs in the background, nothing crawls.
 - "Expand all" only clicks the current tab's own buttons; it never opens other pages or makes requests.
-- Reads the DOM of the current tab only (`activeTab`; no host permissions, no `<all_urls>`).
+- Reads the DOM of the current tab only (`activeTab`; no host permissions, no `<all_urls>`). Screenshots also rely on `activeTab`: Firefox allows `captureVisibleTab` / `captureTab` for the tab you just clicked in, nothing else.
 - Makes no network requests and has no telemetry. The Markdown goes to a local file and your clipboard, nowhere else.
 - Image and link URLs are written into the file as text; they are not fetched.
+
+## Permissions
+
+| Permission | Why |
+|---|---|
+| `activeTab` | Read and screenshot the tab you clicked in, only at that moment. No host permissions. |
+| `scripting` | Inject the extractor (and the expander) into that tab. |
+| `downloads` | Save files to `claude-inbox/`, and look up the name Firefox actually gave a file. |
+| `clipboardWrite` | Copy the Markdown to the clipboard. |
+| `menus` | The right-click items on the page and on the toolbar button. |
+
+Screenshots need no extra permission: `tabs.captureVisibleTab` and `tabs.captureTab` work with `activeTab`.
 
 ## Install (Firefox Developer Edition)
 
@@ -83,7 +140,8 @@ If your downloads folder is not `~/Downloads`, the files land in `<your download
 ```
 extension/
   manifest.json   MV3, gecko id send-to-claude@42pixelstudios.com
-  background.js   click/menu handlers, download, clipboard, badge
+  background.js   click/menu/shortcut handlers, download, clipboard, badge, screenshots
+  capture.js      screenshot math (tiles, caps, scale, page rects), file names, companion .md; pure functions
   extract.js      extractors (selection, shreddit, old reddit, generic); pure functions on a Document
   expand.js       "expand all" loop: click page controls, wait for the DOM to settle, with caps
   md.js           HTML → Markdown converter, front matter, slug and filename helpers
@@ -91,6 +149,7 @@ extension/
 test/
   extract.test.js node:test + jsdom
   expand.test.js  fake "more" buttons that append comments: caps, cancel, settle detection
+  capture.test.js tiling and caps, scroll-offset rect math, file names, companion front matter
   fixtures/       hand-written HTML imitating shreddit, old reddit and a generic article
 ```
 

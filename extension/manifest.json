@@ -24,6 +24,7 @@
   "background": {
     "scripts": [
       "md.js",
+      "capture.js",
       "background.js"
     ]
   },
@@ -52,6 +53,21 @@
         "default": "Ctrl+Shift+U"
       },
       "description": "Expand all comments, then send to Claude"
+    },
+    "shot-visible": {
+      "suggested_key": {
+        "default": "Ctrl+Alt+S"
+      },
+      "description": "Send a screenshot of the visible area to Claude"
+    },
+    "shot-full": {
+      "suggested_key": {
+        "default": "Ctrl+Alt+F"
+      },
+      "description": "Send a full-page screenshot to Claude"
+    },
+    "page-and-shot": {
+      "description": "Send this page plus a screenshot of the visible area to Claude"
     }
   }
 }
