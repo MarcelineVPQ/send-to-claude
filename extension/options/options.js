@@ -222,7 +222,7 @@ async function loadShortcuts() {
   }
   rows.replaceChildren(
     ...cmds.map((c) =>
-      h("tr", null, h("td", null, c.name === "_execute_action" ? "Send to Claude (toolbar button)" : c.description || c.name), h("td", { class: "keys" }, c.shortcut ? h("kbd", null, c.shortcut) : h("span", { class: "hint" }, "none")))
+      h("tr", null, h("td", null, c.name === "_execute_action" ? "C Send (toolbar button)" : c.description || c.name), h("td", { class: "keys" }, c.shortcut ? h("kbd", null, c.shortcut) : h("span", { class: "hint" }, "none")))
     )
   );
   const btn = $("edit-shortcuts");

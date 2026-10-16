@@ -106,7 +106,7 @@
     const box = doc.createElement("div");
     box.className = "box";
     box.setAttribute("role", "dialog");
-    box.setAttribute("aria-label", "Send to Claude with a note");
+    box.setAttribute("aria-label", "C Send with a note");
     const label = doc.createElement("label");
     label.textContent = "What do you want from this?";
     const ta = doc.createElement("textarea");

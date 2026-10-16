@@ -30,7 +30,7 @@ const MENU_NOTE = "send-with-note";
 const MENU_LINK = "send-linked-file";
 const MENU_SCROLL = "scroll-and-send";
 const BADGE_MS = 2000;
-const DEFAULT_TITLE = "Send to Claude";
+const DEFAULT_TITLE = "C Send";
 
 // Tabs with an "expand all" run in progress. A second click cancels it.
 const running = new Set();
@@ -42,9 +42,9 @@ const running = new Set();
 // Single file = 6.
 const MENU_SHOTS = "screenshots";
 const MENU_ITEMS = [
-  { id: MENU_SEND, title: "Send to Claude", contexts: ["page", "selection"] },
+  { id: MENU_SEND, title: "C Send", contexts: ["page", "selection"] },
   { id: MENU_NOTE, title: "Send with note…", contexts: ["page", "selection"], action: true },
-  { id: MENU_EXPAND, title: "Expand all, then send to Claude", contexts: ["page"], action: true },
+  { id: MENU_EXPAND, title: "Expand all, then send", contexts: ["page"], action: true },
   { id: MENU_SCROLL, title: "Scroll to load, then send", contexts: ["page"], action: true },
   { id: MENU_PICK, title: "Pick an area to send", contexts: ["page", "selection"], action: true },
   { id: MENU_SHOTS, title: "Screenshot", contexts: ["page"], action: true },
@@ -52,7 +52,7 @@ const MENU_ITEMS = [
   { id: MENU_SHOT_FULL, title: "Send screenshot (full page)", parent: MENU_SHOTS },
   { id: MENU_PAGE_SHOT, title: "Send page + screenshot", parent: MENU_SHOTS },
   { id: MENU_SNAPSHOT, title: "Save page as single file", contexts: ["page"], action: true },
-  { id: MENU_LINK, title: "Send linked file to Claude", contexts: ["link"] },
+  { id: MENU_LINK, title: "C Send: linked file", contexts: ["link"] },
   { id: MENU_SETTINGS, title: "Settings…", contexts: ["page"] },
 ];
 
@@ -886,7 +886,7 @@ function hostOf(url) {
   }
 }
 
-/* ---------- "Send linked file to Claude" ---------- */
+/* ---------- "C Send: linked file" ---------- */
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 

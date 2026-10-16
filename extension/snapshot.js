@@ -398,7 +398,7 @@
     // <source srcset> left in other <picture>s: absolute already via <base>.
 
     const banner =
-      "<!--\n  Saved by Send to Claude from " + escapeComment(doc.URL) +
+      "<!--\n  Saved by C Send from " + escapeComment(doc.URL) +
       "\n  at " + now.toISOString() +
       "\n  Single-file snapshot of the page as it was on screen: scripts removed, styles and same-origin" +
       "\n  images inlined; cross-origin stylesheets/images, fonts and frames are not included (see data-stc-note).\n-->\n";

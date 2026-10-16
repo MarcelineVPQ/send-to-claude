@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
-  "name": "Send to Claude",
-  "version": "1.3.0",
+  "name": "C Send",
+  "version": "1.3.1",
   "description": "On click, saves the readable content of the current tab as Markdown to ~/claude-inbox/ (through the optional native helper) or Downloads/claude-inbox/, and copies it to the clipboard. Nothing is sent anywhere.",
   "browser_specific_settings": {
     "gecko": {
@@ -36,7 +36,7 @@
     ]
   },
   "action": {
-    "default_title": "Send to Claude",
+    "default_title": "C Send",
     "default_icon": {
       "16": "icons/icon-16.png",
       "32": "icons/icon-32.png",
@@ -53,52 +53,52 @@
       "suggested_key": {
         "default": "Ctrl+Shift+L"
       },
-      "description": "Send this page to Claude"
+      "description": "Send this page"
     },
     "send-with-note": {
       "suggested_key": {
         "default": "Ctrl+Alt+N"
       },
-      "description": "Send to Claude with a note"
+      "description": "Send with a note"
     },
     "expand-and-send": {
       "suggested_key": {
         "default": "Ctrl+Shift+U"
       },
-      "description": "Expand all comments, then send to Claude"
+      "description": "Expand all comments, then send"
     },
     "shot-visible": {
       "suggested_key": {
         "default": "Ctrl+Alt+S"
       },
-      "description": "Send a screenshot of the visible area to Claude"
+      "description": "Send a screenshot of the visible area"
     },
     "shot-full": {
       "suggested_key": {
         "default": "Ctrl+Alt+F"
       },
-      "description": "Send a full-page screenshot to Claude"
+      "description": "Send a full-page screenshot"
     },
     "page-and-shot": {
-      "description": "Send this page plus a screenshot of the visible area to Claude"
+      "description": "Send this page plus a screenshot of the visible area"
     },
     "pick-area": {
       "suggested_key": {
         "default": "Ctrl+Alt+P"
       },
-      "description": "Pick an area of the page to send to Claude"
+      "description": "Pick an area of the page to send"
     },
     "snapshot": {
       "suggested_key": {
         "default": "Ctrl+Alt+H"
       },
-      "description": "Save this page as a single HTML file for Claude"
+      "description": "Save this page as a single HTML file"
     },
     "scroll-and-send": {
       "suggested_key": {
         "default": "Ctrl+Alt+L"
       },
-      "description": "Scroll to load the whole page, then send it to Claude"
+      "description": "Scroll to load the whole page, then send it"
     }
   },
   "options_ui": {
