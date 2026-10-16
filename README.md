@@ -15,6 +15,7 @@ A small Firefox extension. You read a page in your own logged-in browser, click 
 | Send screenshot (visible) | right-click → **Send screenshot (visible)** | **Ctrl+Alt+S** |
 | Send screenshot (full page) | right-click → **Send screenshot (full page)** | **Ctrl+Alt+F** |
 | Send page + screenshot | right-click → **Send page + screenshot** | none (set one if you like) |
+| Pick an area to send | right-click → **Pick an area to send** | **Ctrl+Alt+P** |
 
 Right-clicking the toolbar button lists the same actions (everything except the plain send, which is the left click).
 
@@ -22,7 +23,7 @@ All shortcuts can be changed in `about:addons` → gear icon → **Manage Extens
 
 Why not Ctrl+Shift+Y: on Linux, Firefox already uses Ctrl+Shift+Y to open the Downloads library. Ctrl+Shift+U is free in Firefox, but if you ever enable IBus as an input method it uses Ctrl+Shift+U for Unicode entry; remap it then.
 
-Why Ctrl+Alt for screenshots: nearly every Ctrl+Shift letter is taken by Firefox or its DevTools (Ctrl+Shift+S is Firefox's own screenshot tool). Firefox's Ctrl+Alt shortcuts are R, X, U and Z, so S and F are free there, and KDE has no Ctrl+Alt+S/F by default (its Sleep is Meta+Ctrl+Alt+S). On Windows Ctrl+Alt acts as AltGr, so on layouts that type a character with AltGr+S or AltGr+F, remap these.
+Why Ctrl+Alt for screenshots: nearly every Ctrl+Shift letter is taken by Firefox or its DevTools (Ctrl+Shift+S is Firefox's own screenshot tool). Firefox's Ctrl+Alt shortcuts are R, X, U and Z, so S, F and P are free there, and KDE has no Ctrl+Alt+S/F/P by default (its Sleep is Meta+Ctrl+Alt+S). On Windows Ctrl+Alt acts as AltGr, so on layouts that type a character with AltGr+S or AltGr+F, remap these.
 
 ## Screenshots
 
@@ -61,6 +62,19 @@ images:
 ```
 
 If Firefox renames a file because the name exists (`…-shot(1).png`), the companion lists the real name. Screenshots do not touch the clipboard; **Page + screenshot** copies the Markdown as usual.
+
+## Pick an area to send
+
+Like uBlock Origin's element picker. Start it from the menu, the toolbar button's right-click menu or **Ctrl+Alt+P**:
+
+- Move the mouse: the element under the cursor is outlined, with a label like `div#msg.message 640×73`.
+- **Mouse wheel** or **↑ / ↓**: go to the parent (wheel up, ↑) or child (wheel down, ↓).
+- **Click** (or **Enter**) selects. A small bar appears: **Send text**, **Send screenshot**, **Send both**, **Cancel**. Clicking elsewhere picks again; **Enter** runs the highlighted button, which is the one you used last (kept in `storage.local`).
+- **Esc** (or the shortcut again) cancels.
+
+**Send text** runs the normal Markdown converter on just that element (front matter `extractor: "picker"`, plus `element:`); nothing inside it is dropped as navigation or sidebar, since you chose it, only hidden parts. **Send screenshot** captures the element's rectangle in page coordinates (scroll offsets included) with `tabs.captureTab`, in tiles if it is taller than 4000 px, with the same caps as full page; the companion has `mode: "picker"`. **Send both** saves the Markdown with the screenshot linked under `screenshots:`.
+
+The overlay is one element added to `<html>` holding a closed shadow root, shown in the browser's top layer (above the page's own dialogs) with the highest z-index as a fallback. It does not change the page's elements, styles or focus; while it is open it swallows clicks, wheel and the keys it uses, so the page (Discord, Gmail, ...) does not react to them, and it is removed completely afterwards. Limits: content inside iframes can only be picked as the whole iframe (and its text is not read); an element clipped by a scrolling panel is captured as it appears on screen, so the clipped part shows the panel's surroundings.
 
 ## Expand all, then send
 
@@ -111,6 +125,7 @@ extractor: "generic-article"
 | `downloads` | Save files to `claude-inbox/`, and look up the name Firefox actually gave a file. |
 | `clipboardWrite` | Copy the Markdown to the clipboard. |
 | `menus` | The right-click items on the page and on the toolbar button. |
+| `storage` | Remember which picker button you used last (`storage.local`, one value, never synced). |
 
 Screenshots need no extra permission: `tabs.captureVisibleTab` and `tabs.captureTab` work with `activeTab`.
 
@@ -120,13 +135,13 @@ Build the `.xpi` (or use the one in `web-ext-artifacts/`):
 
 ```sh
 npm install
-npm run build      # -> web-ext-artifacts/send_to_claude-1.0.0.xpi
+npm run build      # -> web-ext-artifacts/send_to_claude-1.1.0.xpi
 ```
 
 **Permanent install (unsigned):**
 
 1. Open `about:config` and set `xpinstall.signatures.required` to `false` (Developer Edition and Nightly allow this; release Firefox does not).
-2. Open `about:addons` → gear icon → **Install Add-on From File…** → pick `web-ext-artifacts/send_to_claude-1.0.0.xpi`.
+2. Open `about:addons` → gear icon → **Install Add-on From File…** → pick `web-ext-artifacts/send_to_claude-1.1.0.xpi`.
 3. Optional: pin the button via the toolbar's extensions menu.
 
 **Temporary install (until Firefox restarts):** `about:debugging#/runtime/this-firefox` → **Load Temporary Add-on…** → pick `extension/manifest.json` (or the `.xpi`).
@@ -142,6 +157,7 @@ extension/
   manifest.json   MV3, gecko id send-to-claude@42pixelstudios.com
   background.js   click/menu/shortcut handlers, download, clipboard, badge, screenshots
   capture.js      screenshot math (tiles, caps, scale, page rects), file names, companion .md; pure functions
+  picker.js       element picker overlay (closed shadow root); pure walking/placement helpers + start()
   extract.js      extractors (selection, shreddit, old reddit, generic); pure functions on a Document
   expand.js       "expand all" loop: click page controls, wait for the DOM to settle, with caps
   md.js           HTML → Markdown converter, front matter, slug and filename helpers
@@ -150,6 +166,7 @@ test/
   extract.test.js node:test + jsdom
   expand.test.js  fake "more" buttons that append comments: caps, cancel, settle detection
   capture.test.js tiling and caps, scroll-offset rect math, file names, companion front matter
+  picker.test.js  parent/child walking (incl. shadow roots), overlay lifecycle, wheel/bar math, captureElement
   fixtures/       hand-written HTML imitating shreddit, old reddit and a generic article
 ```
 

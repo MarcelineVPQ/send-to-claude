@@ -17,6 +17,7 @@ const MENU_EXPAND = "expand-and-send";
 const MENU_SHOT_VISIBLE = "shot-visible";
 const MENU_SHOT_FULL = "shot-full";
 const MENU_PAGE_SHOT = "page-and-shot";
+const MENU_PICK = "pick-area";
 const BADGE_MS = 2000;
 const DEFAULT_TITLE = "Send to Claude";
 
@@ -31,6 +32,7 @@ const MENU_ITEMS = [
   { id: MENU_SHOT_VISIBLE, title: "Send screenshot (visible)", contexts: ["page"], action: true },
   { id: MENU_SHOT_FULL, title: "Send screenshot (full page)", contexts: ["page"], action: true },
   { id: MENU_PAGE_SHOT, title: "Send page + screenshot", contexts: ["page"], action: true },
+  { id: MENU_PICK, title: "Pick an area to send", contexts: ["page", "selection"], action: true },
 ];
 
 function createMenus() {
@@ -56,6 +58,7 @@ const ACTIONS = {
   [MENU_SHOT_VISIBLE]: (tab) => sendScreenshot(tab, "visible"),
   [MENU_SHOT_FULL]: (tab) => sendScreenshot(tab, "full-page"),
   [MENU_PAGE_SHOT]: (tab) => sendPageAndScreenshot(tab),
+  [MENU_PICK]: (tab) => startPicker(tab),
 };
 
 browser.menus.onClicked.addListener((info, tab) => {
@@ -433,3 +436,105 @@ async function sendPageAndScreenshot(tab) {
     showBadge(tabId, false, "failed: " + ((e && e.message) || e));
   }
 }
+
+/* ---------- picker ("Pick an area to send") ---------- */
+
+const PICKER_KEY = "pickerLastAction";
+
+function clearBadge(tabId) {
+  clearTimeout(badgeTimers.get(tabId));
+  browser.action.setBadgeText({ text: "", tabId }).catch(() => {});
+  browser.action.setTitle({ title: DEFAULT_TITLE, tabId }).catch(() => {});
+}
+
+// Runs in the page. Starts the overlay (or cancels a running one) and
+// returns at once; the choice comes back later as an "stc-picked" message.
+function pageStartPicker(lastAction) {
+  if (globalThis.STCPickerActive) {
+    globalThis.STCPickerActive.cancel();
+    return "cancelled";
+  }
+  const nextFrame = () => new Promise((r) => requestAnimationFrame(() => r()));
+  globalThis.STCPicker.start(document, {
+    lastAction,
+    onDone: async (action, el) => {
+      const send = (msg) => browser.runtime.sendMessage(Object.assign({ type: "stc-picked" }, msg)).catch(() => {});
+      if (action === "cancel" || !el) return send({ action: "cancel" });
+      try {
+        const r = el.getBoundingClientRect();
+        const element = globalThis.STCPicker.describeElement(el, r);
+        const msg = { action, element };
+        const doc = document;
+        msg.page = { url: doc.URL, title: (doc.title || "").replace(/\s+/g, " ").trim(), site: location.hostname };
+        if (action !== "shot") msg.capture = globalThis.STCExtract.captureElement(doc, el, { element });
+        if (action !== "text") {
+          const metrics = globalThis.STCCapture.measurePage(window);
+          msg.metrics = metrics;
+          msg.rect = globalThis.STCCapture.elementPageRect(r, { x: metrics.scrollX, y: metrics.scrollY }, metrics);
+          // Let the browser paint the page without the overlay first.
+          await nextFrame();
+          await nextFrame();
+        }
+        send(msg);
+      } catch (e) {
+        send({ action: "error", error: String((e && e.message) || e) });
+      }
+    },
+  });
+  return "started";
+}
+
+async function startPicker(tab) {
+  if (!tab || tab.id === undefined) return;
+  const tabId = tab.id;
+  try {
+    let last = "text";
+    try {
+      last = (await browser.storage.local.get(PICKER_KEY))[PICKER_KEY] || "text";
+    } catch (_) {
+      /* storage unavailable: use the default */
+    }
+    await browser.scripting.executeScript({ target: { tabId }, files: ["md.js", "extract.js", "capture.js", "picker.js"] });
+    const state = resultOf(await browser.scripting.executeScript({ target: { tabId }, func: pageStartPicker, args: [last] }));
+    if (state === "started") setBusyBadge(tabId, "pick an area (Esc to cancel)");
+    else clearBadge(tabId);
+  } catch (e) {
+    console.error("Send to Claude (picker) failed:", e);
+    showBadge(tabId, false, "picker failed: " + ((e && e.message) || e));
+  }
+}
+
+async function handlePicked(tab, msg) {
+  const tabId = tab.id;
+  if (msg.action === "cancel") return clearBadge(tabId);
+  if (msg.action === "error") throw new Error(msg.error);
+  if (!["text", "shot", "both"].includes(msg.action)) return;
+  browser.storage.local.set({ [PICKER_KEY]: msg.action }).catch(() => {});
+
+  const info = msg.page || pageInfoOf(tab);
+  const now = new Date();
+  const stem = STCMarkdown.makeStem(info.title || info.site, now);
+  if (msg.action === "text") {
+    await deliver(tabId, msg.capture, { now, stem });
+    return;
+  }
+  if (!msg.rect) throw new Error("the picked element has no visible area");
+  setBusyBadge(tabId, "capturing the picked area");
+  const shot = await grabArea(tabId, msg.rect, "picker", msg.metrics);
+  const names = await savePngs(stem, shot);
+  if (msg.action === "both") {
+    await deliver(tabId, msg.capture, { now, stem, images: names });
+  } else {
+    const md = await saveShotCompanion(info, stem, shot, names, now, { element: msg.element });
+    showBadge(tabId, true, "saved " + md + " + " + shotSummary(names, shot));
+  }
+}
+
+browser.runtime.onMessage.addListener((msg, sender) => {
+  if (!msg || msg.type !== "stc-picked" || !sender.tab) return;
+  const tab = sender.tab;
+  handlePicked(tab, msg).catch((e) => {
+    console.error("Send to Claude (picked area) failed:", e);
+    showBadge(tab.id, false, "failed: " + ((e && e.message) || e));
+  });
+});

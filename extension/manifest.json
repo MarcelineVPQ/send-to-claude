@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Send to Claude",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "On click, saves the readable content of the current tab as Markdown to Downloads/claude-inbox/ and copies it to the clipboard. Nothing is sent anywhere.",
   "browser_specific_settings": {
     "gecko": {
@@ -19,7 +19,8 @@
     "scripting",
     "downloads",
     "clipboardWrite",
-    "menus"
+    "menus",
+    "storage"
   ],
   "background": {
     "scripts": [
@@ -68,6 +69,12 @@
     },
     "page-and-shot": {
       "description": "Send this page plus a screenshot of the visible area to Claude"
+    },
+    "pick-area": {
+      "suggested_key": {
+        "default": "Ctrl+Alt+P"
+      },
+      "description": "Pick an area of the page to send to Claude"
     }
   }
 }

@@ -6,6 +6,7 @@
  * nothing is sent anywhere. Also loaded by the Node tests (jsdom).
  *
  * capture(doc, options) -> { url, title, site, extractor, markdown, meta }
+ * captureElement(doc, el, options) -> the same, for one picked element
  */
 (function (root) {
   "use strict";
@@ -395,8 +396,28 @@
     return finish(extractGeneric(doc), notes);
   }
 
+  /* ---------- picked element ("Pick an area to send") ---------- */
+
+  /**
+   * Markdown for one element the user picked. Nothing is filtered as junk
+   * (the user chose this element); only hidden parts and opts.skip(el) are
+   * left out. opts.element: a short description for the front matter.
+   */
+  function captureElement(doc, el, options) {
+    const opts = options || {};
+    const info = pageInfo(doc);
+    const userSkip = typeof opts.skip === "function" ? opts.skip : null;
+    const skip = (n) => (userSkip && userSkip(n)) || (n !== el && isHidden(n));
+    let markdown = MD.htmlToMarkdown(el, { skip });
+    if (!markdown) markdown = text(el);
+    const meta = {};
+    if (opts.element) meta.element = opts.element;
+    return { url: info.url, site: info.site, title: info.title, extractor: "picker", markdown, meta };
+  }
+
   const api = {
     capture,
+    captureElement,
     extractSelection,
     extractShreddit,
     extractOldReddit,
