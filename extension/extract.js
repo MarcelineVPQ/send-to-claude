@@ -385,6 +385,7 @@
         site: info.site,
         title: res.title || info.title,
         extractor: res.extractor,
+        summary: res.summary || undefined,
         markdown: res.markdown,
         meta: res.meta || {},
       };

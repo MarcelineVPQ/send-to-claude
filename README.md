@@ -203,6 +203,7 @@ On other sites it just sends the page (no expansion).
    - **Discourse** topics (posts loaded on the page, also the no-JS markup) and **phpBB** threads: posts with author, time (and subject).
    - **X/Twitter** and **Bluesky** threads: the posts loaded on the page, with handle, time, images, stats and quotes.
    - **Wikipedia / MediaWiki**: the article without "[edit]" links, citation markers, the table of contents, hatnotes and navboxes.
+   - **Amazon** (all storefronts: .com, .co.uk, .de, .co.jp, ...): product pages (price, deal, coupon, Subscribe & Save, stock/pre-order/Renewed state, seller and ships-from, book formats, A+ text and image alt texts, comparison tables, details, rating histogram, reviews), order history, order details (items, address, card type + last 4, order summary table), search results (sponsored ones marked), review pages, cart, wish lists, and the robot-check page (extractor `amazon-captcha`). Links are cleaned to `/dp/ASIN` on the same host.
 5. **Any other page**: the best of `<article>`, `<main>`, `[role=main]`, else `<body>`, with navigation, headers, footers, sidebars, forms, scripts and hidden elements removed. Headings, paragraphs, lists, links, quotes, code blocks, images (alt + URL) and simple tables become Markdown. Lists inside table cells are joined with "; ". `utm_*` parameters are removed from link and image URLs.
 
 If a site-specific extractor finds nothing, the generic one is used. Every file starts with front matter:
@@ -211,11 +212,13 @@ If a site-specific extractor finds nothing, the generic one is used. Every file 
 ---
 source: "https://…"
 title: "…"
+summary: "generic · 812 words"     # one line; Amazon readers: "Amazon product · $199.00 · 4.6★ (6,569)"
 site: "www.example.com"
 captured_at: "2026-10-15T12:00:00.000Z"
 note: "…"                  # only with Send with note…
 extractor: "generic-article"
 saved_via: "helper"        # or "downloads"
+stc_version: "1.3.0"       # the extension version (also in screenshot companions)
 ---
 ```
 
@@ -277,7 +280,7 @@ extension/
   scroll.js       scroll-to-load loop
   expand.js       "expand all" loop (Reddit)
   extract.js      selection, Reddit, site readers, generic
-  sites.js        site readers (YouTube, HN, Lemmy, Steam, Discourse, phpBB, X, Bluesky, MediaWiki)
+  sites.js        site readers (YouTube, HN, Lemmy, Steam, Discourse, phpBB, X, Bluesky, MediaWiki, Amazon)
   md.js           HTML → Markdown, front matter, notes, slug and file names
   options/        settings page
 native/

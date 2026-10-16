@@ -15,6 +15,9 @@
 /* global STCMarkdown, STCCapture, STCNative */
 "use strict";
 
+// Every front matter gets stc_version (the extension's version).
+STCMarkdown.setVersion(browser.runtime.getManifest().version);
+
 const MENU_SEND = "send-to-claude";
 const MENU_EXPAND = "expand-and-send";
 const MENU_SHOT_VISIBLE = "shot-visible";

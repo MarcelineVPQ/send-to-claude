@@ -76,9 +76,21 @@
       }
       if (amazon) {
         // /Some-Product-Name/dp/ASIN/ref=... -> /dp/ASIN
-        const m = u.pathname.match(/\/(?:dp|gp\/product)\/([A-Z0-9]{10})/i);
+        const m = u.pathname.match(/\/(?:dp|gp\/product|gp\/aw\/d)\/([A-Z0-9]{10})(?=[/?]|$)/i);
         if (m) u.pathname = "/dp/" + m[1];
-        else u.pathname = u.pathname.replace(/\/ref=[^/]*$/i, "");
+        else {
+          // ref=... / ref_=... path segments anywhere
+          const segs = u.pathname.split("/");
+          const kept = segs.filter((p) => !/^ref_?=/i.test(p));
+          if (kept.length !== segs.length) u.pathname = kept.join("/") || "/";
+        }
+        if (/\/gp\/buyagain/i.test(u.pathname)) u.searchParams.delete("ats");
+        if (/order-details/i.test(u.pathname)) {
+          // Order details: only the order ID matters.
+          let id = "";
+          for (const [k, v] of u.searchParams) if (/^orderid$/i.test(k)) id = v;
+          u.search = id ? "?orderID=" + encodeURIComponent(id) : "";
+        }
       }
       return u.href;
     } catch (_) {
@@ -347,8 +359,15 @@
   /**
    * Front matter block. `fields` is an ordered object; null/undefined skipped.
    */
+  // Extension version stamped into every front matter (set by background.js).
+  let stcVersion = "";
+  function setVersion(v) {
+    stcVersion = String(v || "");
+  }
+
   function frontMatter(fields) {
     const lines = ["---"];
+    if (stcVersion && !("stc_version" in fields)) fields = Object.assign({}, fields, { stc_version: stcVersion });
     for (const [key, value] of Object.entries(fields)) {
       if (value === null || value === undefined || value === "") continue;
       if (Array.isArray(value)) {
@@ -384,9 +403,13 @@
    */
   function buildDocument(capture, capturedAt, extra) {
     const x = extra || {};
+    const body0 = (capture.markdown || "").trim();
+    const words = body0 ? body0.split(/\s+/).length : 0;
+    const kind = String(capture.extractor || "page").replace(/^generic-.*$/, "generic");
     const fields = {
       source: capture.url,
       title: capture.title,
+      summary: capture.summary || kind + " · " + words + " words",
       site: capture.site,
       captured_at: capturedAt,
       note: cleanNote(x.note) || null,
@@ -446,7 +469,7 @@
     return makeStem(title, date) + ".md";
   }
 
-  const api = { htmlToMarkdown, frontMatter, buildDocument, slugify, makeStem, makeFilename, isBlock, cleanTitle, cleanNote, noteBlock, stripTracking };
+  const api = { htmlToMarkdown, frontMatter, setVersion, buildDocument, slugify, makeStem, makeFilename, isBlock, cleanTitle, cleanNote, noteBlock, stripTracking };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.STCMarkdown = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);

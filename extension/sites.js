@@ -1,7 +1,8 @@
 /*
  * sites.js - site readers: YouTube watch pages (with the transcript),
  * Hacker News, Lemmy, Steam (store, reviews, discussions), Discourse,
- * phpBB, X/Twitter, Bluesky and MediaWiki (Wikipedia). Each reader turns
+ * phpBB, X/Twitter, Bluesky, MediaWiki (Wikipedia) and Amazon (products,
+ * orders, search, reviews, cart, wish lists, robot check). Each reader turns
  * what the page already shows into Markdown; when it finds nothing, the
  * generic extractor in extract.js runs instead.
  *
@@ -561,67 +562,324 @@
     return { extractor: "bluesky", title, markdown: section("Posts", items, items.length + " posts loaded on the page"), meta: { posts_loaded: items.length } };
   }
 
-  /* ---------- Amazon product pages ---------- */
+  /* ---------- Amazon ---------- */
+  // All Amazon storefronts (.com, .co.uk, .de, .co.jp, .com.br, ...) share
+  // the markup; links are built on the page's own host. Currency strings are
+  // kept exactly as the page shows them.
 
-  function readAmazon(doc, info) {
-    if (!hostIs(info.site, /(^|\.)amazon\.[a-z.]+$/i)) return null;
-    const title = firstText(doc, ["#productTitle", "#title"]);
-    if (!title) return null; // not a product page: generic reader
-    const asinMatch = (info.url || "").match(/\/dp\/([A-Z0-9]{10})/i);
-    const asin = attr(q(doc, "#ASIN, input[name='ASIN']"), "value") || (asinMatch ? asinMatch[1] : "");
-    const link = asin ? "https://" + info.site + "/dp/" + asin : info.url;
-    const price = firstText(doc, [
-      "#corePrice_feature_div .a-price .a-offscreen", "#corePriceDisplay_desktop_feature_div .a-price .a-offscreen",
-      "#apex_desktop .a-price .a-offscreen", "#price_inside_buybox", "#priceblock_ourprice", ".a-price .a-offscreen",
-    ]);
-    const listPrice = firstText(doc, ["#corePriceDisplay_desktop_feature_div .basisPrice .a-offscreen", ".basisPrice .a-offscreen"]);
-    const rating = (attr(q(doc, "#acrPopover"), "title") || firstText(doc, ["#acrPopover .a-icon-alt", "[data-hook='rating-out-of-text']"])).trim();
-    const ratings = firstText(doc, ["#acrCustomerReviewText"]);
-    const byline = firstText(doc, ["#bylineInfo"]);
-    const avail = firstText(doc, ["#availability"]);
-    const delivery = firstText(doc, ["#mir-layout-DELIVERY_BLOCK", "#deliveryBlockMessage"]);
-    const seller = firstText(doc, ["#merchantInfoFeature_feature_div .offer-display-feature-text", "#sellerProfileTriggerId", "#merchant-info"]);
-    const used = firstText(doc, ["#usedBuySection", "#usedAccordionRow .a-accordion-row"]);
-    const others = firstText(doc, ["#dynamic-aod-ingress-box", "#olpLinkWidget_feature_div", "[data-csa-c-content-id='odf-desktop-other-sellers']"]);
-    const badges = [firstText(doc, ["#acBadge_feature_div .ac-badge-text-primary", "#acBadge_feature_div"]), firstText(doc, ["#social-proofing-faceout-title-tk_bought"])].filter(Boolean);
+  const AMAZON_HOST = /(^|\.)amazon\.[a-z.]+$/i;
+  const ASIN_IN_HREF = /\/(?:dp|gp\/product|gp\/aw\/d)\/([A-Z0-9]{10})(?=[/?#]|$)/i;
+  const ORDER_NO = /\b([0-9D]\d{2}-\d{7}-\d{7})\b/;
+
+  function amzOrigin(info) {
+    return "https://" + info.site;
+  }
+
+  function dpLink(info, asin) {
+    return amzOrigin(info) + "/dp/" + asin;
+  }
+
+  function asinOf(href) {
+    const m = String(href || "").match(ASIN_IN_HREF);
+    return m ? m[1].toUpperCase() : "";
+  }
+
+  function clean(t) {
+    return String(t || "").replace(/[‎‏]/g, "").replace(/\s+/g, " ").trim();
+  }
+
+  /** Items in `scope`: one per ASIN, title = the longest link text. */
+  function productLinks(scope, within) {
+    const byAsin = new Map();
+    for (const a of qa(scope, 'a[href*="/dp/"], a[href*="/gp/product/"], a[href*="/gp/aw/d/"]')) {
+      if (within && !within(a)) continue;
+      const asin = asinOf(attr(a, "href"));
+      if (!asin) continue;
+      const t = text(a);
+      const cur = byAsin.get(asin) || { asin, title: "", links: [] };
+      cur.links.push(a);
+      if (t.length > cur.title.length && !/^(buy it again|view your item|write a (product )?review)$/i.test(t)) cur.title = t;
+      byAsin.set(asin, cur);
+    }
+    return Array.from(byAsin.values());
+  }
+
+  /** The nearest element around an item's links that holds its own details. */
+  function itemBox(item, sels) {
+    for (const a of item.links) {
+      const box = a.closest(sels);
+      if (box) return box;
+    }
+    return item.links[0].parentElement;
+  }
+
+  function mdLink(label, href) {
+    return "[" + String(label).replace(/[[\]]/g, "") + "](" + href.replace(/[()\s]/g, (c) => "%" + c.charCodeAt(0).toString(16).toUpperCase()) + ")";
+  }
+
+  /** Top-level matches only (Amazon nests order-card__* inside .order-card). */
+  function outermost(els) {
+    const set = new Set(els);
+    return els.filter((el) => {
+      for (let p = el.parentElement; p; p = p.parentElement) if (set.has(p)) return false;
+      return true;
+    });
+  }
+
+  function uniq(arr) {
+    return Array.from(new Set(arr.filter(Boolean)));
+  }
+
+  function selectedOption(sel) {
+    if (!sel) return "";
+    const o = sel.options && sel.selectedIndex >= 0 ? sel.options[sel.selectedIndex] : q(sel, "option[selected]");
+    return text(o);
+  }
+
+  function paginationInfo(doc) {
+    const cur = firstText(doc, [".a-pagination li.a-selected", ".s-pagination-selected", ".a-pagination .a-selected"]);
+    const nums = qa(doc, ".a-pagination li, .s-pagination-item").map(text).filter((t) => /^\d+$/.test(t)).map(Number);
+    const last = nums.length ? Math.max(...nums) : 0;
+    if (!cur) return "";
+    return "page " + cur + (last && last >= Number(cur) ? " of " + last : "");
+  }
+
+  function numPart(s) {
+    const m = String(s || "").match(/\d[\d.,\s]*/);
+    return m ? m[0].trim() : "";
+  }
+
+  function starNum(s) {
+    const m = String(s || "").match(/(\d+[.,]\d|\d)/);
+    return m ? m[1] : "";
+  }
+
+  function shipmentStatuses(scope) {
+    return uniq(qa(scope, [
+      ".delivery-box__primary-text", ".yohtmlc-shipment-status-primaryText", ".js-shipment-info-container .a-size-medium",
+      ".shipment-top-row .a-text-bold", "[data-component='shipmentStatus']", ".od-status-message",
+      ".a-box.shipment .a-row .a-size-medium",
+    ].join(", ")).map(text));
+  }
+
+  /* -- robot check -- */
+
+  function readAmazonCaptcha(doc, info) {
+    const path = pathOf(info.url);
+    const form = q(doc, 'form[action*="validateCaptcha"]');
+    const small = doc.body && doc.body.textContent.length < 20000 && !q(doc, "#productTitle, #nav-orders");
+    const body = small ? text(doc.body) : "";
+    if (!/\/errors\/validateCaptcha/i.test(path) && !form && !/enter the characters you see|type the characters you see/i.test(body)) return null;
+    return {
+      extractor: "amazon-captcha",
+      title: "Amazon robot check",
+      summary: "Amazon robot-check page (captcha), not the page you wanted",
+      markdown: "**This is Amazon's robot-check (captcha) page**, not the page that was meant to be sent. " +
+        "Amazon showed \"Enter the characters you see\" instead of the content. Solve it in the browser, then send the page again.",
+      meta: { amazon_page: "captcha" },
+    };
+  }
+
+  /* -- order history -- */
+
+  const LABEL_DATE = /order placed|bestellung aufgegeben|commande (effectuée|passée)|ordine effettuato|pedido realizado|pedido efetuado|pedido hecho|注文日|order date/i;
+  const LABEL_TOTAL = /^(total|summe|gesamt|totale|合計|valor total|importe)/i;
+  const LABEL_SHIP = /ship to|deliver to|lieferung an|versand an|livraison|spedizione|enviar a|enviado a|entregar a|お届け先/i;
+
+  function headerFacts(card) {
+    const out = { date: "", total: "", shipTo: "" };
+    const cells = qa(card, ".order-header__header-list-item, .order-header .a-column, .order-info .a-column, .a-box.order-header .a-col-left .a-column, .a-col-right .a-row");
+    for (const c of cells) {
+      const label = firstText(c, [".a-text-caps", ".label", ".a-color-secondary"]);
+      if (!label) continue;
+      if (LABEL_SHIP.test(label) && !out.shipTo) {
+        // The name only; the address sits in a hidden popover.
+        out.shipTo = firstText(c, [".a-popover-trigger", ".yohtmlc-recipient a", "a", ".a-size-base"]).replace(/\s*$/, "");
+        continue;
+      }
+      let value = clean(text(c).replace(label, ""));
+      if (!value) continue;
+      if (LABEL_DATE.test(label) && !out.date) out.date = value;
+      else if (LABEL_TOTAL.test(label) && !out.total) out.total = value;
+    }
+    // Unknown layout: a caps label followed by its value.
+    for (const l of qa(card, ".a-text-caps")) {
+      const lt = text(l);
+      const next = l.nextElementSibling || (l.parentElement && l.parentElement.nextElementSibling);
+      const v = next ? text(next) : "";
+      if (!v || v.length > 60) continue;
+      if (!out.date && LABEL_DATE.test(lt)) out.date = v;
+      else if (!out.total && LABEL_TOTAL.test(lt)) out.total = v;
+    }
+    return out;
+  }
+
+  function readAmazonOrders(doc, info) {
+    const path = pathOf(info.url);
+    if (!/\/gp\/css\/order-history|\/your-orders\/orders|\/gp\/your-account\/order-history/i.test(path)) return null;
+    const cards = outermost(qa(doc, ".order-card, .js-order-card, [class*='order-card']")).filter((c) => text(c));
+    if (!cards.length) return null;
+    const orders = cards.map((card) => {
+      const h = headerFacts(card);
+      const no = firstText(card, [".yohtmlc-order-id span[dir='ltr']", ".yohtmlc-order-id .value", "bdi[dir='ltr']"]).match(ORDER_NO) || text(card).match(ORDER_NO);
+      const statuses = shipmentStatuses(card);
+      const items = productLinks(card).filter((it) => it.title).map((it) => {
+        const box = itemBox(it, ".yohtmlc-item, .item-box, .a-fixed-left-grid, .a-fixed-right-grid, li");
+        const qty = firstText(box, [".product-image__qty", ".item-view-qty", ".od-item-view-qty"]);
+        return "- " + mdLink(it.title, dpLink(info, it.asin)) + (qty && /^\d+$/.test(qty) && qty !== "1" ? " ×" + qty : "");
+      });
+      const detailsA = qa(card, 'a[href*="order-details"]')[0];
+      const details = detailsA ? abs(doc, attr(detailsA, "href")) : "";
+      const lines = ["### " + joinMeta([h.date || "Order", h.total])];
+      const facts = [];
+      if (no) facts.push("Order # " + no[1]);
+      if (h.shipTo) facts.push("Ship to: " + h.shipTo);
+      if (facts.length) lines.push(facts.join(" · "));
+      if (statuses.length) lines.push("", statuses.map((s) => "**" + s + "**").join("  \n"));
+      if (items.length) lines.push("", items.join("\n"));
+      if (details) lines.push("", mdLink("Order details", details));
+      return { md: lines.join("\n"), no: no ? no[1] : "" };
+    });
+    const range = selectedOption(q(doc, "#time-filter, select[name='timeFilter'], select[name='orderFilter']")) ||
+      firstText(doc, ["#time-filter + .a-dropdown-container .a-dropdown-prompt", ".time-filter .a-dropdown-prompt", "#a-autoid-1-announce .a-dropdown-prompt"]);
+    const count = firstText(doc, [".num-orders", ".your-orders-content-container .num-orders-for-orders-by-date"]);
+    const page = paginationInfo(doc);
+    const head = joinMeta([count, range && !(count && count.includes(range)) ? "filter: " + range : "", page]);
+    const summary = joinMeta(["Amazon order history", orders.length + " orders", range, page]);
+    return {
+      extractor: "amazon-orders",
+      title: firstText(doc, ["h1"]) || "Your Orders",
+      summary,
+      markdown: (head ? "*" + head + "*\n\n" : "") + orders.map((o) => o.md).join("\n\n"),
+      meta: { amazon_page: "order-history", orders_loaded: orders.length, time_filter: range || undefined, page: page || undefined },
+    };
+  }
+
+  /* -- order details -- */
+
+  function summaryTable(block) {
+    if (!block) return "";
+    const rows = [];
+    for (const r of qa(block, ".od-line-item-row, #od-subtotals .a-row, .a-row")) {
+      if (r.querySelector(".a-row, .od-line-item-row")) continue; // only leaf rows
+      const label = firstText(r, [".od-line-item-row-label", ".a-column:not(.a-span-last)", ".a-span7", ".a-text-left"]);
+      const value = firstText(r, [".od-line-item-row-content", ".a-span-last", ".a-text-right"]);
+      if (label && value && label !== value && /\d/.test(value)) rows.push([label.replace(/:$/, ""), value]);
+    }
+    if (!rows.length) return "";
+    const seen = new Set();
+    const uniqRows = rows.filter((r) => (seen.has(r.join("|")) ? false : seen.add(r.join("|"))));
+    return "| | |\n| --- | --- |\n" + uniqRows.map((r) => "| " + r[0].replace(/\|/g, "\\|") + " | " + r[1].replace(/\|/g, "\\|") + " |").join("\n");
+  }
+
+  function addressLines(el) {
+    if (!el) return [];
+    const lis = qa(el, "li");
+    let lines = lis.length ? lis.map(text) : md(el).split(/\n+/).map((l) => l.replace(/\s+$/, "").trim());
+    lines = lines.filter((l) => l && !/^(shipping address|ship to|lieferadresse|adresse de livraison|indirizzo di spedizione|dirección de envío|お届け先住所)$/i.test(l.replace(/:$/, "")));
+    return lines;
+  }
+
+  function paymentLines(el) {
+    if (!el) return [];
+    const types = uniq(qa(el, "img[alt]").map((i) => attr(i, "alt").trim()));
+    const t = text(el);
+    const out = [];
+    const re = /(?:ending in|endet (?:mit|auf)|se terminant par|terminant par|che termina (?:con|in)|terminada en|terminado em|末尾が?)\s*[:\s]*(\d{4})/gi;
+    let m;
+    while ((m = re.exec(t))) out.push(m[0].replace(/\s+/g, " "));
+    const masked = t.match(/[•*]{2,}\s*(\d{4})/g) || [];
+    for (const x of masked) out.push("ending in " + x.replace(/\D/g, ""));
+    if (!out.length) return types.length ? [types.join(", ")] : [];
+    return uniq(out).map((x, i) => (types[i] ? types[i] + " " : "") + x);
+  }
+
+  function readAmazonOrderDetails(doc, info) {
+    const path = pathOf(info.url);
+    if (!/order-details|\/gp\/css\/summary/i.test(path)) return null;
+    const root = q(doc, "#orderDetails, [data-component='orderDetails'], .your-orders-content-container, #a-page") || doc.body;
+    const all = text(root);
+    const noMatch = firstText(root, ["[data-component='orderId']", ".order-date-invoice-item bdi", "bdi"]).match(ORDER_NO) || all.match(ORDER_NO);
+    const date = firstText(root, ["[data-component='orderDate']", ".order-date-invoice-item"]).replace(ORDER_NO, "").replace(/\s*\|\s*$/, "").trim();
+    const items = productLinks(root, (a) => !a.closest("[data-component='recommendations'], .a-carousel, #rhf")).filter((it) => it.title).map((it) => {
+      const box = itemBox(it, "[data-component='purchasedItems'] .a-fixed-left-grid, .yohtmlc-item, .a-fixed-left-grid, li");
+      const price = firstText(box, ["[data-component='unitPrice'] .a-offscreen", ".a-price .a-offscreen", ".a-color-price", "[data-component='unitPrice']"]);
+      const qty = firstText(box, [".od-item-view-qty", ".product-image__qty", ".item-view-qty"]);
+      return "- " + mdLink(it.title, dpLink(info, it.asin)) + (price ? " · " + price : "") + (qty && qty !== "1" ? " ×" + qty : "");
+    });
+    const addr = addressLines(q(root, "[data-component='shippingAddress'] .a-unordered-list, [data-component='shippingAddress'], .od-shipping-address-container .displayAddressUL, .displayAddressUL, .od-shipping-address-container"));
+    const pay = paymentLines(q(root, "[data-component='paymentMethods'], .pmts-payments-instrument-list, .od-payment-method, #od-payment-method"));
+    const table = summaryTable(q(root, "[data-component='chargeSummary'], #od-subtotals, .od-line-item-container"));
+    const statuses = shipmentStatuses(root);
+    const total = (table.match(/\| (?:grand total|order total|total|gesamtsumme|montant total|totale ordine|total del pedido)[^|]*\| ([^|]+) \|/i) || [])[1] || "";
 
     const out = [];
-    out.push(joinMeta([byline, asin ? "ASIN " + asin : ""]));
-    out.push("Link: <" + link + ">");
-    const facts = [
-      ["Price", price + (listPrice && listPrice !== price ? " (list " + listPrice + ")" : "")],
-      ["Rating", joinMeta([rating, ratings])],
-      ["Availability", avail],
-      ["Delivery", delivery],
-      ["Sold by", seller],
-      ["Used", used],
-      ["Other sellers", others],
-      ["Badges", badges.join(" · ")],
-    ].filter((f) => f[1] && f[1].trim());
-    if (facts.length) out.push(facts.map((f) => "- **" + f[0] + ":** " + f[1].replace(/\s+/g, " ").trim()).join("\n"));
+    const no = noMatch ? noMatch[1] : "";
+    out.push(joinMeta([date, no ? "Order # " + no : ""]));
+    if (statuses.length) out.push("## Shipments\n\n" + statuses.map((s) => "- " + s).join("\n"));
+    if (items.length) out.push("## Items\n\n" + items.join("\n"));
+    if (addr.length) out.push("## Shipping address\n\n" + addr.join("  \n"));
+    if (pay.length) out.push("## Payment method\n\n" + pay.map((p) => "- " + p).join("\n"));
+    if (table) out.push("## Order summary\n\n" + table);
+    if (!items.length && !no) return null;
+    return {
+      extractor: "amazon-order-details",
+      title: "Amazon order" + (no ? " " + no : ""),
+      summary: joinMeta(["Amazon order details", date, items.length + " items", total.trim()]),
+      markdown: out.filter(Boolean).join("\n\n"),
+      meta: { amazon_page: "order-details", order_id: no || undefined },
+    };
+  }
 
-    const variants = qa(doc, "#twister .a-row, #inline-twister-row-color_name, #inline-twister-row-size_name, #inline-twister-row-style_name")
-      .map((r) => text(r)).filter((t) => t && t.length < 200);
-    if (variants.length) out.push("## Options\n\n" + variants.map((v) => "- " + v).join("\n"));
+  /* -- search / browse results -- */
 
-    const bullets = qa(doc, "#feature-bullets li, #featurebullets_feature_div li").map((li) => text(li)).filter(Boolean);
-    if (bullets.length) out.push("## About this item\n\n" + bullets.map((b) => "- " + b).join("\n"));
+  function readAmazonSearch(doc, info) {
+    const path = pathOf(info.url);
+    const results = qa(doc, "[data-component-type='s-search-result']");
+    if (!/^\/s(\/|$)|^\/b(\/|$)|\/s\?|^\/gp\/browse/i.test(path) && !results.length) return null;
+    if (!results.length) return null;
+    let query = attr(q(doc, "#twotabsearchtextbox"), "value");
+    if (!query) {
+      try {
+        query = new URL(info.url).searchParams.get("k") || "";
+      } catch (_) {
+        /* ignore */
+      }
+    }
+    const list = [];
+    let sponsored = 0;
+    for (const r of results) {
+      if (r.closest(".a-carousel, [class*='carousel'], [data-component-type='s-searchgrid-carousel']")) continue;
+      const asin = attr(r, "data-asin") || asinOf(attr(q(r, "a[href*='/dp/']"), "href"));
+      const title = firstText(r, ["h2 a span", "h2 span", "h2", "[data-cy='title-recipe'] span"]) || attr(q(r, "h2"), "aria-label");
+      if (!asin || !title) continue;
+      const isSp = !!q(r, ".puis-sponsored-label-text, .s-sponsored-label-text, [data-component-type='sp-sponsored-result']") || /^Sponsored\b/.test(text(r));
+      if (isSp) sponsored++;
+      const price = firstText(r, [".a-price:not(.a-text-price) .a-offscreen", ".a-price .a-offscreen", ".a-color-price"]);
+      const stars = firstText(r, [".a-icon-star-small .a-icon-alt", ".a-icon-star-mini .a-icon-alt", "i[class*='a-star'] .a-icon-alt", ".a-icon-alt"]);
+      const count = (attr(q(r, "a[aria-label][href*='customerReviews']"), "aria-label") || firstText(r, ["a[href*='customerReviews'] span", ".s-underline-text"])).trim();
+      const prime = q(r, ".a-icon-prime, [aria-label='Amazon Prime']") ? "Prime" : "";
+      const delivery = firstText(r, ["[data-cy='delivery-recipe']", ".s-align-children-center"]);
+      const rating = starNum(stars) ? starNum(stars) + "★" + (numPart(count) ? " (" + numPart(count) + ")" : "") : "";
+      list.push(list.length + 1 + ". " + mdLink(title, dpLink(info, asin)) + (isSp ? " (sponsored)" : "") +
+        "  \n   " + (joinMeta([price, rating, prime, delivery]) || "no price shown"));
+    }
+    if (!list.length) return null;
+    const count = firstText(doc, ["[data-component-type='s-result-info-bar'] h1 .a-section span", "[data-component-type='s-result-info-bar'] span"]);
+    const page = paginationInfo(doc);
+    return {
+      extractor: "amazon-search",
+      title: "Amazon search: " + (query || MD.cleanTitle(doc.title, info.site)),
+      summary: joinMeta(["Amazon search", query ? "\"" + query + "\"" : "", list.length + " results", page]),
+      markdown: [joinMeta([query ? "Query: **" + query + "**" : "", count, page]), list.join("\n")].filter(Boolean).join("\n\n"),
+      meta: { amazon_page: "search", query: query || undefined, results_loaded: list.length, sponsored: sponsored || undefined },
+    };
+  }
 
-    const desc = q(doc, "#productDescription") || q(doc, "#bookDescription_feature_div");
-    if (desc && text(desc)) out.push("## Description\n\n" + md(desc));
+  /* -- reviews -- */
 
-    const specRows = qa(doc, "#productDetails_techSpec_section_1 tr, #productDetails_detailBullets_sections1 tr, #productOverview_feature_div tr, #poExpander tr")
-      .map((tr) => [text(q(tr, "th, td:first-child")), text(q(tr, "td:last-child"))])
-      .filter((r) => r[0] && r[1] && r[0] !== r[1]);
-    const detailBullets = qa(doc, "#detailBullets_feature_div li").map((li) => text(li).replace(/\s*:\s*/, ": ")).filter(Boolean);
-    const specs = specRows.map((r) => "- **" + r[0].replace(/[‎‏]/g, "") + ":** " + r[1].replace(/[‎‏]/g, ""))
-      .concat(detailBullets.map((d) => "- " + d.replace(/[‎‏]/g, "")));
-    if (specs.length) out.push("## Details\n\n" + Array.from(new Set(specs)).join("\n"));
-
-    const summary = firstText(doc, ["[data-hook='cr-insights-widget-summary']", "#product-summary"]);
-    if (summary) out.push("## Customers say\n\n" + summary);
-
-    const reviews = qa(doc, "[data-hook='review']").map((r) => ({
+  function amazonReviews(doc) {
+    return qa(doc, "[data-hook='review']").map((r) => ({
       author: firstText(r, [".a-profile-name"]) || "[unknown]",
       meta: joinMeta([
         (firstText(r, ["[data-hook='review-star-rating'] .a-icon-alt", "[data-hook='cmps-review-star-rating'] .a-icon-alt", ".review-rating .a-icon-alt"]) || "").replace(/ out of 5 stars/, "/5"),
@@ -633,14 +891,251 @@
       body: text(q(r, "[data-hook='review-body']")),
       depth: 0,
     }));
+  }
+
+  function histogram(doc) {
+    const rows = qa(doc, "#histogramTable tr, #cm_cr_dp_d_rating_histogram li, ul#histogramTable li, .a-histogram-row");
+    const out = [];
+    for (const r of rows) {
+      const aria = attr(q(r, "a[aria-label], [aria-label]"), "aria-label");
+      const t = aria || text(r);
+      const m = t.match(/(\d)\s*[^\d%]*?(\d{1,3})\s?%/);
+      if (m) out.push("- " + m[1] + "★: " + m[2] + "%");
+    }
+    return uniq(out);
+  }
+
+  function readAmazonReviews(doc, info) {
+    if (!/\/product-reviews\//i.test(pathOf(info.url))) return null;
+    const asin = (pathOf(info.url).match(/\/product-reviews\/([A-Z0-9]{10})/i) || [])[1] || "";
+    const title = firstText(doc, ["[data-hook='product-link']", ".product-title", "h1"]) || MD.cleanTitle(doc.title, info.site);
+    const rating = firstText(doc, ["[data-hook='rating-out-of-text']"]);
+    const total = firstText(doc, ["[data-hook='total-review-count']", "[data-hook='cr-filter-info-review-rating-count']"]);
+    const hist = histogram(doc);
+    const reviews = amazonReviews(doc);
+    if (!hist.length && !reviews.length) return null;
+    const out = [joinMeta([asin ? mdLink("Product", dpLink(info, asin)) : "", rating, total])];
+    if (hist.length) out.push("## Ratings\n\n" + hist.join("\n"));
+    const page = paginationInfo(doc);
+    if (reviews.length) out.push(section("Reviews", reviews, reviews.length + " reviews loaded on the page" + (page ? " (" + page + ")" : "")));
+    return {
+      extractor: "amazon-reviews",
+      title: "Reviews: " + title,
+      summary: joinMeta(["Amazon reviews", starNum(rating) ? starNum(rating) + "★" + (numPart(total) ? " (" + numPart(total) + ")" : "") : "", reviews.length + " reviews loaded"]),
+      markdown: out.filter(Boolean).join("\n\n"),
+      meta: { amazon_page: "reviews", asin: asin || undefined, reviews_loaded: reviews.length },
+    };
+  }
+
+  /* -- cart -- */
+
+  function cartItems(info, scope) {
+    return qa(scope, ".sc-list-item[data-asin], [data-asin].sc-list-item, div[data-asin][data-itemtype]").map((it) => {
+      const asin = attr(it, "data-asin");
+      const title = firstText(it, [".sc-product-title .a-truncate-full", ".sc-product-title", ".a-truncate-full", ".sc-product-link"]);
+      if (!asin || !title) return "";
+      const price = firstText(it, [".sc-product-price", ".sc-item-price-block .a-offscreen", ".a-price .a-offscreen"]) || attr(it, "data-price");
+      const qty = attr(it, "data-quantity") || attr(q(it, "input[name='quantityBox']"), "value") || firstText(it, [".a-dropdown-prompt", "[data-a-selector='value']"]);
+      return "- " + mdLink(title, dpLink(info, asin)) + (price ? " · " + price : "") + (qty ? " · qty " + qty : "");
+    }).filter(Boolean);
+  }
+
+  function readAmazonCart(doc, info) {
+    if (!/^\/(gp\/cart|cart)/i.test(pathOf(info.url))) return null;
+    const active = q(doc, "#sc-active-cart, [data-name='Active Items']") || doc;
+    const items = cartItems(info, active);
+    const savedRoot = q(doc, "#sc-saved-cart, [data-name='Saved Items']");
+    const saved = savedRoot ? cartItems(info, savedRoot) : [];
+    if (!items.length && !saved.length) return null;
+    const label = firstText(doc, ["#sc-subtotal-label-activecart", "#sc-subtotal-label-buybox"]);
+    const amount = firstText(doc, ["#sc-subtotal-amount-activecart", "#sc-subtotal-amount-buybox"]);
+    const out = [];
+    if (items.length) out.push("## Cart\n\n" + items.join("\n"));
+    if (amount) out.push("**" + (label || "Subtotal").replace(/:?\s*$/, ":") + "** " + amount);
+    if (saved.length) out.push("## Saved for later\n\n" + saved.join("\n"));
+    return {
+      extractor: "amazon-cart",
+      title: "Amazon cart",
+      summary: joinMeta(["Amazon cart", items.length + " items", amount]),
+      markdown: out.join("\n\n"),
+      meta: { amazon_page: "cart", items: items.length, saved_for_later: saved.length || undefined },
+    };
+  }
+
+  /* -- wish lists -- */
+
+  function readAmazonWishlist(doc, info) {
+    if (!/^\/(hz\/wishlist|gp\/registry\/wishlist)/i.test(pathOf(info.url))) return null;
+    const rows = qa(doc, "li[data-itemid], #g-items li[data-id], .g-item-sortable");
+    const items = rows.map((li) => {
+      const a = q(li, "a[id^='itemName_']") || q(li, "h2 a, h3 a, a[href*='/dp/']");
+      const title = text(a) || attr(a, "title");
+      const asin = asinOf(attr(a, "href")) || (attr(li, "data-reposition-action-params").match(/ASIN:([A-Z0-9]{10})/i) || [])[1] || "";
+      if (!title) return "";
+      const price = firstText(li, ["span[id^='itemPrice_'] .a-offscreen", ".a-price .a-offscreen", ".itemUsedAndNewPrice"]) || attr(li, "data-price");
+      const added = firstText(li, ["span[id^='itemAddedDate_']", ".dateAddedText"]);
+      const href = asin ? dpLink(info, asin) : a ? abs(doc, attr(a, "href")) : "";
+      return "- " + (href ? mdLink(title, href) : title) + (price && price !== "-Infinity" ? " · " + price : "") + (added ? " · " + added : "");
+    }).filter(Boolean);
+    if (!items.length) return null;
+    const name = firstText(doc, ["#profile-list-name", "#wl-list-info h2", "#listTitle", "h1"]) || "Wish list";
+    return {
+      extractor: "amazon-wishlist",
+      title: name,
+      summary: joinMeta(["Amazon wish list", items.length + " items"]),
+      markdown: "*" + items.length + " items loaded (the list loads more as you scroll)*\n\n" + items.join("\n"),
+      meta: { amazon_page: "wishlist", items: items.length },
+    };
+  }
+
+  /* -- product pages -- */
+
+  function formatSwatches(doc) {
+    return qa(doc, "#tmmSwatches li, #tmmSwatches .swatchElement").filter((sw) => !sw.parentElement.closest("#tmmSwatches li")).map((sw) => {
+      const format = firstText(sw, [".slot-title", ".a-button-text > span:first-child", "a > span:first-child", "span"]);
+      const price = firstText(sw, [".slot-price", ".a-color-price", ".a-color-secondary", ".a-button-text > span:nth-child(2)"]);
+      if (!format) return "";
+      const sel = sw.matches(".selected, .a-button-selected") || !!q(sw, ".a-button-selected, .selected");
+      return "- " + format + (price && price !== format ? ": " + price : "") + (sel ? " (this page)" : "");
+    }).filter(Boolean);
+  }
+
+  function readAmazonProduct(doc, info) {
+    const title = firstText(doc, ["#productTitle", "#title"]);
+    if (!title) return null; // not a product page: generic reader
+    const asinMatch = (info.url || "").match(/\/dp\/([A-Z0-9]{10})/i);
+    const asin = attr(q(doc, "#ASIN, input[name='ASIN']"), "value") || (asinMatch ? asinMatch[1] : "");
+    const link = asin ? dpLink(info, asin) : info.url;
+    const price = firstText(doc, [
+      "#corePrice_feature_div .a-price .a-offscreen", "#corePriceDisplay_desktop_feature_div .a-price .a-offscreen",
+      "#apex_desktop .a-price .a-offscreen", "#price_inside_buybox", "#priceblock_ourprice", "#kindle-price", "#tmm-grid-swatch-KINDLE .slot-price", ".a-price .a-offscreen",
+    ]);
+    const listPrice = firstText(doc, ["#corePriceDisplay_desktop_feature_div .basisPrice .a-offscreen", ".basisPrice .a-offscreen"]);
+    const rating = (attr(q(doc, "#acrPopover"), "title") || firstText(doc, ["#acrPopover .a-icon-alt", "[data-hook='rating-out-of-text']"])).trim();
+    const ratings = firstText(doc, ["#acrCustomerReviewText"]);
+    const authors = qa(doc, "#bylineInfo .author").map((a) => joinMeta([firstText(a, ["a", ".contributorNameID"]) || text(a).replace(/\(.*\)/, "").replace(/,\s*$/, ""), firstText(a, [".contribution"])])).filter(Boolean);
+    const byline = authors.length ? "By " + authors.join(", ").replace(/ · /g, " ") : firstText(doc, ["#bylineInfo"]);
+    const edition = firstText(doc, ["#productSubtitle", "#bookEdition"]);
+    const avail = firstText(doc, ["#availability"]);
+    const outOfStock = !!q(doc, "#outOfStock, #outOfStockBuyBox_feature_div #outOfStock") ||
+      /currently unavailable|out of stock|temporarily out|derzeit nicht verfügbar|actuellement indisponible|non disponibile|no disponible|indisponível|現在在庫切れ/i.test(avail);
+    const preorder = !!q(doc, "#preorder-button, [name='submit.preorder'], #preOrderButton, #preorder_price_guarantee_feature_div") || /pre-?order|vorbestell|précommande|preordina|preventa|pré-venda|予約/i.test(avail);
+    const release = (text(q(doc, "#availability")) + " " + text(q(doc, "#preorder_price_guarantee_feature_div")) + " " + text(q(doc, "#productSubtitle")))
+      .match(/(?:released on|release date|will be released on|erscheint am|erscheinungstermin|date de sortie|sortira le|data di uscita|fecha de lanzamiento|発売日)[:\s]*([^.|]+)/i);
+    const delivery = firstText(doc, ["#mir-layout-DELIVERY_BLOCK", "#deliveryBlockMessage"]);
+    const seller = firstText(doc, [
+      "[offer-display-feature-name='desktop-merchant-info'] .offer-display-feature-text-message",
+      "#merchantInfoFeature_feature_div .offer-display-feature-text", "#sellerProfileTriggerId", "#merchant-info",
+    ]);
+    const shipsFrom = firstText(doc, [
+      "[offer-display-feature-name='desktop-fulfiller-info'] .offer-display-feature-text-message",
+      "#fulfillerInfoFeature_feature_div .offer-display-feature-text",
+    ]);
+    const used = firstText(doc, ["#usedBuySection", "#usedAccordionRow .a-accordion-row"]);
+    const others = firstText(doc, ["#dynamic-aod-ingress-box", "#olpLinkWidget_feature_div", "[data-csa-c-content-id='odf-desktop-other-sellers']"]);
+    const badges = [firstText(doc, ["#acBadge_feature_div .ac-badge-text-primary", "#acBadge_feature_div"]), firstText(doc, ["#social-proofing-faceout-title-tk_bought"])].filter(Boolean);
+    const dealBadge = firstText(doc, ["#dealBadge_feature_div .a-badge-text", "#dealBadgeSupportingText", "#dealBadge_feature_div"]);
+    const savings = firstText(doc, ["#corePriceDisplay_desktop_feature_div .savingsPercentage", ".savingsPercentage"]);
+    const endsIn = firstText(doc, ["#dealExpiryTimerRemaining_feature_div", "[id*='dealExpiry'] .a-color-secondary", "[id*='DealExpiry']", ".dealCountdownTimer"]);
+    const coupon = firstText(doc, ["#couponBadge_feature_div .couponLabelText", "[id^='couponText']", "#promoPriceBlockMessage_feature_div label", "#couponBadge_feature_div", "#promoPriceBlockMessage_feature_div"])
+      .replace(/\s*(Terms|Shop items|Details)\s*$/i, "").replace(/\s*\|\s*$/, "");
+    const sns = firstText(doc, ["#sns-base-price", "#subscriptionPrice", "#snsAccordionRowMiddle .a-price .a-offscreen", "[id*='snsAccordionRow'] .a-price .a-offscreen", "#snsPrice"]);
+    const renewed = /\((renewed|reconditionné|generalüberholt|ricondizionato|reacondicionado)\)/i.test(title) || !!q(doc, "#renewedProgramDescriptionBtf_feature_div, #renewedTier2AccordionRow, #certified-refurbished-version");
+    const thirdParty = seller && !/amazon/i.test(seller);
+
+    const out = [];
+    const state = [];
+    if (outOfStock) state.push("**Unavailable / out of stock**" + (avail ? ": " + avail : ""));
+    if (preorder) state.push("**Pre-order**" + (release ? ": release " + clean(release[1]) : ""));
+    if (renewed) state.push("**Renewed** (refurbished, not new)");
+    out.push(joinMeta([byline, edition, asin ? "ASIN " + asin : ""]));
+    out.push("Link: <" + link + ">");
+    if (state.length) out.push(state.join("  \n"));
+    const facts = [
+      ["Price", price + (listPrice && listPrice !== price ? " (list " + listPrice + ")" : "")],
+      ["Deal", joinMeta([dealBadge, savings, endsIn])],
+      ["Coupon", coupon],
+      ["Subscribe & Save", sns],
+      ["Rating", joinMeta([rating, ratings])],
+      ["Availability", outOfStock ? "" : avail],
+      ["Delivery", delivery],
+      ["Ships from", shipsFrom],
+      ["Sold by", seller ? seller + (thirdParty ? " (third-party seller)" : "") : ""],
+      ["Used", used],
+      ["Other sellers", others],
+      ["Badges", badges.join(" · ")],
+    ].filter((f) => f[1] && f[1].trim());
+    if (facts.length) out.push(facts.map((f) => "- **" + f[0] + ":** " + f[1].replace(/\s+/g, " ").trim()).join("\n"));
+
+    const formats = formatSwatches(doc);
+    if (formats.length) out.push("## Formats\n\n" + formats.join("\n"));
+
+    const variants = qa(doc, "#twister .a-row, #inline-twister-row-color_name, #inline-twister-row-size_name, #inline-twister-row-style_name")
+      .map((r) => text(r)).filter((t) => t && t.length < 200);
+    if (variants.length) out.push("## Options\n\n" + variants.map((v) => "- " + v).join("\n"));
+
+    const bullets = qa(doc, "#feature-bullets li, #featurebullets_feature_div li").map((li) => text(li)).filter(Boolean);
+    if (bullets.length) out.push("## About this item\n\n" + bullets.map((b) => "- " + b).join("\n"));
+
+    const desc = q(doc, "#productDescription") || q(doc, "#bookDescription_feature_div");
+    if (desc && text(desc)) out.push("## Description\n\n" + md(desc));
+
+    // A+ content ("From the manufacturer"): text, image alt texts, tables.
+    const COMPARE = "#HLCXComparisonTable, table.apm-tablemodule-table, .aplus-v2 table, table[class*='comparison']";
+    const aplus = qa(doc, "#aplus, #aplus_feature_div, #aplusBrandStory_feature_div").filter((el, i, arr) => !arr.some((o) => o !== el && o.contains(el)));
+    for (const block of aplus) {
+      const body = md(block, (n) => n.tagName === "IMG" || n.tagName === "TABLE" || n.matches(".a-carousel-controls, .apm-tablemodule"));
+      const alts = uniq(qa(block, "img[alt]").map((i) => clean(attr(i, "alt"))).filter((a) => a.length > 2 && !/^(image|aplus|placeholder)$/i.test(a)));
+      const label = /BrandStory/.test(block.id) ? "From the brand" : "From the manufacturer";
+      const parts = [];
+      if (body) parts.push(body.replace(/^#+ (From the (manufacturer|brand)|Product description)\s*\n+/i, ""));
+      if (alts.length) parts.push("Images:\n\n" + alts.map((a) => "- " + a).join("\n"));
+      if (parts.length) out.push("## " + label + "\n\n" + parts.join("\n\n"));
+    }
+    const tables = qa(doc, COMPARE).filter((t, i, arr) => !arr.some((o) => o !== t && o.contains(t)));
+    for (const t of tables) {
+      const tm = md(t, (n) => n.tagName === "IMG" || n.matches(".a-icon-alt + *"));
+      if (tm && /\|/.test(tm)) out.push("## Comparison\n\n" + tm);
+    }
+
+    const specRows = qa(doc, "#productDetails_techSpec_section_1 tr, #productDetails_detailBullets_sections1 tr, #productOverview_feature_div tr, #poExpander tr")
+      .map((tr) => [text(q(tr, "th, td:first-child")), text(q(tr, "td:last-child"))])
+      .filter((r) => r[0] && r[1] && r[0] !== r[1]);
+    const detailBullets = qa(doc, "#detailBullets_feature_div li").map((li) => text(li).replace(/\s*:\s*/, ": ")).filter(Boolean);
+    const specs = specRows.map((r) => "- **" + clean(r[0]) + ":** " + clean(r[1]))
+      .concat(detailBullets.map((d) => "- " + clean(d)));
+    if (specs.length) out.push("## Details\n\n" + Array.from(new Set(specs)).join("\n"));
+
+    const custSay = firstText(doc, ["[data-hook='cr-insights-widget-summary']", "#product-summary"]);
+    if (custSay) out.push("## Customers say\n\n" + custSay);
+
+    const hist = histogram(doc);
+    if (hist.length) out.push("## Ratings\n\n" + hist.join("\n"));
+
+    const reviews = amazonReviews(doc);
     if (reviews.length) out.push(section("Reviews", reviews, reviews.length + " reviews loaded on the page"));
 
+    const stateWord = outOfStock ? "unavailable" : preorder ? "pre-order" : "";
     return {
       extractor: "amazon",
       title,
+      summary: joinMeta([
+        "Amazon product", stateWord, price, renewed ? "Renewed" : "",
+        starNum(rating) ? starNum(rating) + "★" + (numPart(ratings) ? " (" + numPart(ratings) + ")" : "") : "",
+      ]),
       markdown: out.filter(Boolean).join("\n\n"),
-      meta: { asin, price: price || undefined, rating: rating || undefined, reviews_loaded: reviews.length },
+      meta: { asin, price: price || undefined, rating: rating || undefined, availability: stateWord || undefined, reviews_loaded: reviews.length },
     };
+  }
+
+  /** Amazon router: robot check, orders, order details, search, reviews, cart, wish lists, products. */
+  function readAmazon(doc, info) {
+    if (!hostIs(info.site, AMAZON_HOST)) return null;
+    for (const fn of [readAmazonCaptcha, readAmazonOrders, readAmazonOrderDetails, readAmazonReviews, readAmazonCart, readAmazonWishlist, readAmazonSearch, readAmazonProduct]) {
+      const res = fn(doc, info);
+      if (res && res.markdown && res.markdown.trim()) return res;
+    }
+    return null;
   }
 
   /* ---------- MediaWiki (Wikipedia) ---------- */
@@ -717,6 +1212,14 @@
     readBluesky,
     readMediaWiki,
     readAmazon,
+    readAmazonProduct,
+    readAmazonOrders,
+    readAmazonOrderDetails,
+    readAmazonSearch,
+    readAmazonReviews,
+    readAmazonCart,
+    readAmazonWishlist,
+    readAmazonCaptcha,
     renderItem,
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
