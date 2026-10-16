@@ -25,6 +25,7 @@ const MENU_SNAPSHOT = "snapshot";
 const MENU_SETTINGS = "settings";
 const MENU_NOTE = "send-with-note";
 const MENU_LINK = "send-linked-file";
+const MENU_SCROLL = "scroll-and-send";
 const BADGE_MS = 2000;
 const DEFAULT_TITLE = "Send to Claude";
 
@@ -32,24 +33,37 @@ const DEFAULT_TITLE = "Send to Claude";
 const running = new Set();
 
 // Page context menu items; the ones marked `action` also appear when you
-// right-click the toolbar button (Firefox allows 6 there).
+// right-click the toolbar button. Firefox shows at most 6 top-level items
+// there (menus.ACTION_MENU_TOP_LEVEL_LIMIT), so the screenshots share a
+// "Screenshot" submenu: Send with note, Expand, Scroll, Pick, Screenshot,
+// Single file = 6.
+const MENU_SHOTS = "screenshots";
 const MENU_ITEMS = [
   { id: MENU_SEND, title: "Send to Claude", contexts: ["page", "selection"] },
   { id: MENU_NOTE, title: "Send with note…", contexts: ["page", "selection"], action: true },
   { id: MENU_EXPAND, title: "Expand all, then send to Claude", contexts: ["page"], action: true },
-  { id: MENU_SHOT_VISIBLE, title: "Send screenshot (visible)", contexts: ["page"], action: true },
-  { id: MENU_SHOT_FULL, title: "Send screenshot (full page)", contexts: ["page"], action: true },
-  { id: MENU_PAGE_SHOT, title: "Send page + screenshot", contexts: ["page"], action: true },
+  { id: MENU_SCROLL, title: "Scroll to load, then send", contexts: ["page"], action: true },
   { id: MENU_PICK, title: "Pick an area to send", contexts: ["page", "selection"], action: true },
+  { id: MENU_SHOTS, title: "Screenshot", contexts: ["page"], action: true },
+  { id: MENU_SHOT_VISIBLE, title: "Send screenshot (visible)", parent: MENU_SHOTS },
+  { id: MENU_SHOT_FULL, title: "Send screenshot (full page)", parent: MENU_SHOTS },
+  { id: MENU_PAGE_SHOT, title: "Send page + screenshot", parent: MENU_SHOTS },
   { id: MENU_SNAPSHOT, title: "Save page as single file", contexts: ["page"], action: true },
   { id: MENU_LINK, title: "Send linked file to Claude", contexts: ["link"] },
   { id: MENU_SETTINGS, title: "Settings…", contexts: ["page"] },
 ];
 
+function menuContexts(m) {
+  if (m.parent) return menuContexts(MENU_ITEMS.find((p) => p.id === m.parent));
+  return m.action ? m.contexts.concat("action") : m.contexts;
+}
+
 function createMenus() {
   browser.menus.removeAll().then(() => {
     for (const m of MENU_ITEMS) {
-      browser.menus.create({ id: m.id, title: m.title, contexts: m.action ? m.contexts.concat("action") : m.contexts });
+      const item = { id: m.id, title: m.title, contexts: menuContexts(m) };
+      if (m.parent) item.parentId = m.parent;
+      browser.menus.create(item);
     }
   });
 }
@@ -67,6 +81,7 @@ browser.action.onClicked.addListener((tab) => {
 const ACTIONS = {
   [MENU_NOTE]: (tab) => startNoteBox(tab),
   [MENU_EXPAND]: (tab) => expandAndSend(tab),
+  [MENU_SCROLL]: (tab) => scrollAndSend(tab),
   [MENU_SHOT_VISIBLE]: (tab) => sendScreenshot(tab, "visible"),
   [MENU_SHOT_FULL]: (tab) => sendScreenshot(tab, "full-page"),
   [MENU_PAGE_SHOT]: (tab) => sendPageAndScreenshot(tab),
@@ -97,9 +112,8 @@ browser.runtime.onMessage.addListener((msg, sender) => {
   const tabId = sender.tab.id;
   if (!running.has(tabId)) return;
   browser.action.setBadgeText({ text: msg.round ? String(msg.round) : "…", tabId }).catch(() => {});
-  browser.action
-    .setTitle({ title: DEFAULT_TITLE + " - expanding: round " + msg.round + ", " + msg.clicks + " clicks (click or Esc to stop)", tabId })
-    .catch(() => {});
+  const what = msg.label || "expanding: round " + msg.round + ", " + msg.clicks + " clicks";
+  browser.action.setTitle({ title: DEFAULT_TITLE + " - " + what + " (click or Esc to stop)", tabId }).catch(() => {});
 });
 
 const badgeTimers = new Map();
@@ -723,6 +737,7 @@ const NOTE_ACTIONS = {
   snapshot: (tab, note) => sendSnapshot(tab, { note }),
   pick: (tab, note) => startPicker(tab, { note }),
   expand: (tab, note) => expandAndSend(tab, { note }),
+  scroll: (tab, note) => scrollAndSend(tab, { note }),
 };
 
 browser.runtime.onMessage.addListener((msg, sender) => {
@@ -894,5 +909,55 @@ async function sendLinkedFile(tab, info, opts) {
   } catch (e) {
     console.error("Send to Claude (linked file) failed:", e);
     showBadge(tabId, false, "linked file failed: " + ((e && e.message) || e));
+  }
+}
+
+/* ---------- "Scroll to load, then send" ---------- */
+
+// Runs in the page: scroll until nothing new loads, capture, scroll back.
+async function pageScrollAndCapture() {
+  const state = (globalThis.STCExpandState = { cancelled: false });
+  const se = document.scrollingElement || document.documentElement;
+  let last = { round: 0, clicks: 0, label: "scrolling to load" };
+  const ping = () => browser.runtime.sendMessage({ type: "stc-progress", ...last }).catch(() => {});
+  const heartbeat = setInterval(ping, 5000);
+  const target = globalThis.STCScroll.findScroller(document);
+  const startTop = target ? target.el.scrollTop : se.scrollTop;
+  let stats;
+  try {
+    stats = await globalThis.STCScroll.scrollToLoad(document, {
+      isCancelled: () => state.cancelled,
+      onProgress: (step) => {
+        last = { round: step, clicks: 0, label: "scrolling to load: step " + step + " of at most 40" };
+        ping();
+      },
+    });
+  } finally {
+    clearInterval(heartbeat);
+    globalThis.STCExpandState = null;
+  }
+  const note = globalThis.STCScroll.describeStats(stats);
+  const cap = globalThis.STCExtract.capture(document, { useSelection: false, note });
+  cap.meta.scrolled = stats.steps + " steps" + (stats.target ? " in " + stats.target : "");
+  if (stats.stopped !== "end") cap.meta.scroll_stopped = stats.stopped;
+  if (target) target.el.scrollTop = startTop;
+  return cap;
+}
+
+async function scrollAndSend(tab, opts) {
+  if (!tab || tab.id === undefined) return;
+  const tabId = tab.id;
+  const o = opts || {};
+  running.add(tabId);
+  setBusyBadge(tabId, "scrolling to load (click or Esc to stop)");
+  try {
+    await browser.scripting.executeScript({ target: { tabId }, files: ["md.js", "extract.js", "expand.js", "scroll.js"] });
+    const capture = resultOf(await browser.scripting.executeScript({ target: { tabId }, func: pageScrollAndCapture }));
+    running.delete(tabId);
+    await deliver(tabId, capture, { note: o.note });
+  } catch (e) {
+    running.delete(tabId);
+    console.error("Send to Claude (scroll) failed:", e);
+    showBadge(tabId, false, "failed: " + ((e && e.message) || e));
   }
 }

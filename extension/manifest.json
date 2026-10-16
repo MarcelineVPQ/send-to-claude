@@ -93,6 +93,12 @@
         "default": "Ctrl+Alt+H"
       },
       "description": "Save this page as a single HTML file for Claude"
+    },
+    "scroll-and-send": {
+      "suggested_key": {
+        "default": "Ctrl+Alt+L"
+      },
+      "description": "Scroll to load the whole page, then send it to Claude"
     }
   },
   "options_ui": {

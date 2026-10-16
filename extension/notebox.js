@@ -27,6 +27,7 @@
     ["shot-full", "Full-page screenshot"],
     ["snapshot", "Single file"],
     ["pick", "Pick an area…"],
+    ["scroll", "Scroll to load, then send"],
     ["expand", "Expand all, then send"],
   ];
 
