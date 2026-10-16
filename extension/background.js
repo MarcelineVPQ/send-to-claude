@@ -1,15 +1,18 @@
 /*
  * background.js - runs only when the user clicks the toolbar button, a menu
  * item or a keyboard shortcut. Injects md.js + extract.js (+ expand.js) into
- * that tab, saves the Markdown to Downloads/claude-inbox/ and copies it to
- * the clipboard. Screenshots come from tabs.captureVisibleTab / captureTab
- * and are saved as PNGs next to a small Markdown companion.
- * No network requests, no telemetry.
+ * that tab, saves the Markdown and copies it to the clipboard. Screenshots
+ * come from tabs.captureVisibleTab / captureTab and are saved as PNGs next to
+ * a small Markdown companion.
  *
- * STCMarkdown (md.js) and STCCapture (capture.js) are loaded before this file
- * (manifest background.scripts).
+ * Files go through the native helper into ~/claude-inbox/ when it is
+ * installed, else through Firefox downloads into Downloads/claude-inbox/
+ * (see native.js). No network requests, no telemetry.
+ *
+ * STCMarkdown (md.js), STCCapture (capture.js) and STCNative (native.js) are
+ * loaded before this file (manifest background.scripts).
  */
-/* global STCMarkdown, STCCapture */
+/* global STCMarkdown, STCCapture, STCNative */
 "use strict";
 
 const MENU_SEND = "send-to-claude";
@@ -193,8 +196,9 @@ function cancelExpand(tabId) {
     .catch(() => {});
 }
 
-// Saves a string (as Markdown) or a Blob. Resolves with the download id.
-function saveFile(content, filename) {
+// Saves a string (as Markdown) or a Blob through Firefox downloads.
+// Resolves with the download id.
+function downloadFile(content, filename) {
   const blob = content instanceof Blob ? content : new Blob([content], { type: "text/markdown;charset=utf-8" });
   const url = URL.createObjectURL(blob);
   let revoked = false;
@@ -259,30 +263,53 @@ async function savedName(id, requested) {
 }
 
 /**
+ * A saver for one capture: the helper first, Firefox downloads as the
+ * fallback. All files of a capture share one sink so they land together.
+ */
+function newSink() {
+  return STCNative.createSink({
+    sendNative: (host, msg) => browser.runtime.sendNativeMessage(host, msg),
+    download: async (content, filename) => {
+      const id = await downloadFile(content, filename);
+      return savedName(id, filename).catch(() => STCCapture.basename(filename));
+    },
+  });
+}
+
+/** "2026-10-15-1200-page" from "claude-inbox/2026-10-15-1200-page". */
+function groupOf(stem) {
+  return STCCapture.basename(stem);
+}
+
+/**
  * Save a Markdown capture (and copy it). opts.now / opts.stem keep the name
- * in step with screenshots saved alongside; opts.images links them.
+ * in step with screenshots saved alongside; opts.images links them;
+ * opts.sink is the capture's saver; opts.quiet skips the badge.
  */
 async function deliver(tabId, capture, opts) {
   const o = opts || {};
   const now = o.now || new Date();
-  const filename = (o.stem || STCMarkdown.makeStem(capture.title || capture.site, now)) + ".md";
+  const sink = o.sink || newSink();
+  const stem = o.stem || STCMarkdown.makeStem(capture.title || capture.site, now);
+  const filename = stem + ".md";
   if (o.images && o.images.length) {
     capture = Object.assign({}, capture, {
       meta: Object.assign({}, capture.meta, { screenshots: o.images }),
       markdown: (capture.markdown || "") + STCCapture.screenshotFooter(o.images),
     });
   }
-  const markdown = STCMarkdown.buildDocument(capture, now.toISOString());
-  const [saved, copied] = await Promise.allSettled([saveFile(markdown, filename), copyText(markdown)]);
+  const build = (via) => STCMarkdown.buildDocument(capture, now.toISOString(), { savedVia: via });
+  const [saved, copied] = await Promise.allSettled([
+    sink.save(filename, build, "markdown", groupOf(stem)),
+    o.noClipboard ? Promise.resolve(true) : copyText(build(sink.via)),
+  ]);
   if (saved.status === "rejected") throw saved.reason;
   const clipOk = copied.status === "fulfilled" && copied.value;
   const extra = o.images && o.images.length ? " + " + o.images.length + " screenshot" + (o.images.length > 1 ? "s" : "") : "";
-  showBadge(tabId, true, "saved " + filename + extra + (clipOk ? "" : " (clipboard copy failed)"));
-  return { filename, name: await savedNameSafe(saved.value, filename) };
-}
-
-function savedNameSafe(id, filename) {
-  return savedName(id, filename).catch(() => STCCapture.basename(filename));
+  if (!o.quiet) {
+    showBadge(tabId, true, "saved " + saved.value.name + extra + " " + sink.describe() + (clipOk ? "" : " (clipboard copy failed)"));
+  }
+  return { filename, name: saved.value.name, via: saved.value.via };
 }
 
 async function sendTab(tab, selectionText) {
@@ -361,20 +388,20 @@ async function grabFullPage(tab) {
   return grabArea(tab.id, { x: 0, y: 0, width: m.width, height: m.height }, "full-page", m);
 }
 
-/** Save the PNGs; returns the names Firefox actually used. */
-async function savePngs(stem, shot) {
+/** Save the PNGs; returns the names actually used. */
+async function savePngs(stem, shot, sink) {
   const files = STCCapture.shotFilenames(stem, shot.dataUrls.length);
   const names = [];
   for (let i = 0; i < files.length; i++) {
     const blob = new Blob([STCCapture.dataUrlToBytes(shot.dataUrls[i])], { type: "image/png" });
     shot.dataUrls[i] = null; // let the memory go
-    names.push(await savedName(await saveFile(blob, files[i]), files[i]));
+    names.push((await sink.save(files[i], blob, "screenshot", groupOf(stem))).name);
   }
   return names;
 }
 
-async function saveShotCompanion(info, stem, shot, names, now, extra) {
-  const md = STCCapture.buildShotDocument(
+async function saveShotCompanion(info, stem, shot, names, now, extra, sink) {
+  const build = (via) => STCCapture.buildShotDocument(
     Object.assign(
       {
         url: info.url,
@@ -389,13 +416,13 @@ async function saveShotCompanion(info, stem, shot, names, now, extra) {
         captured: shot.captured,
         requested: shot.requested,
         truncated: shot.truncated,
+        savedVia: via,
       },
       extra
     )
   );
   const filename = STCCapture.companionFilename(stem);
-  await saveFile(md, filename);
-  return filename;
+  return (await sink.save(filename, build, "screenshot", groupOf(stem))).name;
 }
 
 function shotSummary(names, shot) {
@@ -411,9 +438,10 @@ async function sendScreenshot(tab, mode) {
     const info = pageInfoOf(tab);
     const now = new Date();
     const stem = STCMarkdown.makeStem(info.title || info.site, now);
-    const names = await savePngs(stem, shot);
-    const md = await saveShotCompanion(info, stem, shot, names, now);
-    showBadge(tabId, true, "saved " + md + " + " + shotSummary(names, shot));
+    const sink = newSink();
+    const names = await savePngs(stem, shot, sink);
+    const md = await saveShotCompanion(info, stem, shot, names, now, null, sink);
+    showBadge(tabId, true, "saved " + md + " + " + shotSummary(names, shot) + " " + sink.describe());
   } catch (e) {
     console.error("Send to Claude (screenshot) failed:", e);
     showBadge(tabId, false, "screenshot failed: " + ((e && e.message) || e));
@@ -429,8 +457,9 @@ async function sendPageAndScreenshot(tab) {
     const capture = await extractFromTab(tabId, null);
     const now = new Date();
     const stem = STCMarkdown.makeStem(capture.title || capture.site, now);
-    const names = await savePngs(stem, shot);
-    await deliver(tabId, capture, { now, stem, images: names });
+    const sink = newSink();
+    const names = await savePngs(stem, shot, sink);
+    await deliver(tabId, capture, { now, stem, images: names, sink });
   } catch (e) {
     console.error("Send to Claude (page + screenshot) failed:", e);
     showBadge(tabId, false, "failed: " + ((e && e.message) || e));
@@ -521,12 +550,13 @@ async function handlePicked(tab, msg) {
   if (!msg.rect) throw new Error("the picked element has no visible area");
   setBusyBadge(tabId, "capturing the picked area");
   const shot = await grabArea(tabId, msg.rect, "picker", msg.metrics);
-  const names = await savePngs(stem, shot);
+  const sink = newSink();
+  const names = await savePngs(stem, shot, sink);
   if (msg.action === "both") {
-    await deliver(tabId, msg.capture, { now, stem, images: names });
+    await deliver(tabId, msg.capture, { now, stem, images: names, sink });
   } else {
-    const md = await saveShotCompanion(info, stem, shot, names, now, { element: msg.element });
-    showBadge(tabId, true, "saved " + md + " + " + shotSummary(names, shot));
+    const md = await saveShotCompanion(info, stem, shot, names, now, { element: msg.element }, sink);
+    showBadge(tabId, true, "saved " + md + " + " + shotSummary(names, shot) + " " + sink.describe());
   }
 }
 

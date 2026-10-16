@@ -1,0 +1,7 @@
+{
+  "name": "send_to_claude",
+  "description": "Send to Claude: saves captures into ~/claude-inbox/",
+  "path": "@HOST_PATH@",
+  "type": "stdio",
+  "allowed_extensions": ["send-to-claude@42pixelstudios.com"]
+}

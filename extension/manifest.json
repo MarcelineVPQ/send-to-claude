@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Send to Claude",
   "version": "1.1.0",
-  "description": "On click, saves the readable content of the current tab as Markdown to Downloads/claude-inbox/ and copies it to the clipboard. Nothing is sent anywhere.",
+  "description": "On click, saves the readable content of the current tab as Markdown to ~/claude-inbox/ (through the optional native helper) or Downloads/claude-inbox/, and copies it to the clipboard. Nothing is sent anywhere.",
   "browser_specific_settings": {
     "gecko": {
       "id": "send-to-claude@42pixelstudios.com",
@@ -20,12 +20,14 @@
     "downloads",
     "clipboardWrite",
     "menus",
-    "storage"
+    "storage",
+    "nativeMessaging"
   ],
   "background": {
     "scripts": [
       "md.js",
       "capture.js",
+      "native.js",
       "background.js"
     ]
   },

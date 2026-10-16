@@ -336,7 +336,8 @@
   /**
    * Build the whole Markdown file from a capture result (see extract.js).
    */
-  function buildDocument(capture, capturedAt) {
+  function buildDocument(capture, capturedAt, extra) {
+    const x = extra || {};
     const fields = {
       source: capture.url,
       title: capture.title,
@@ -345,6 +346,7 @@
       extractor: capture.extractor,
     };
     for (const [k, v] of Object.entries(capture.meta || {})) fields[k] = v;
+    if (x.savedVia) fields.saved_via = x.savedVia;
     const body = (capture.markdown || "").trim();
     // Skip our heading when the content already opens with its own H1.
     const heading =

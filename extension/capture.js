@@ -184,6 +184,7 @@
       truncated: !!info.truncated,
       element: info.element || null,
       page: info.related || null,
+      saved_via: info.savedVia || null,
       images,
     };
     const out = [MD.frontMatter(fields), ""];
