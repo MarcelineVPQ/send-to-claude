@@ -28,6 +28,7 @@
       "md.js",
       "capture.js",
       "native.js",
+      "snapshot.js",
       "background.js"
     ]
   },
@@ -77,6 +78,12 @@
         "default": "Ctrl+Alt+P"
       },
       "description": "Pick an area of the page to send to Claude"
+    },
+    "snapshot": {
+      "suggested_key": {
+        "default": "Ctrl+Alt+H"
+      },
+      "description": "Save this page as a single HTML file for Claude"
     }
   }
 }

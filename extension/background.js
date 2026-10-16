@@ -21,6 +21,7 @@ const MENU_SHOT_VISIBLE = "shot-visible";
 const MENU_SHOT_FULL = "shot-full";
 const MENU_PAGE_SHOT = "page-and-shot";
 const MENU_PICK = "pick-area";
+const MENU_SNAPSHOT = "snapshot";
 const BADGE_MS = 2000;
 const DEFAULT_TITLE = "Send to Claude";
 
@@ -36,6 +37,7 @@ const MENU_ITEMS = [
   { id: MENU_SHOT_FULL, title: "Send screenshot (full page)", contexts: ["page"], action: true },
   { id: MENU_PAGE_SHOT, title: "Send page + screenshot", contexts: ["page"], action: true },
   { id: MENU_PICK, title: "Pick an area to send", contexts: ["page", "selection"], action: true },
+  { id: MENU_SNAPSHOT, title: "Save page as single file", contexts: ["page"], action: true },
 ];
 
 function createMenus() {
@@ -62,6 +64,7 @@ const ACTIONS = {
   [MENU_SHOT_FULL]: (tab) => sendScreenshot(tab, "full-page"),
   [MENU_PAGE_SHOT]: (tab) => sendPageAndScreenshot(tab),
   [MENU_PICK]: (tab) => startPicker(tab),
+  [MENU_SNAPSHOT]: (tab) => sendSnapshot(tab),
 };
 
 browser.menus.onClicked.addListener((info, tab) => {
@@ -211,8 +214,11 @@ function cancelExpand(tabId) {
 
 // Saves a string (as Markdown) or a Blob through Firefox downloads.
 // Resolves with the download id.
+const TEXT_TYPES = { md: "text/markdown;charset=utf-8", html: "text/html;charset=utf-8" };
+
 function downloadFile(content, filename) {
-  const blob = content instanceof Blob ? content : new Blob([content], { type: "text/markdown;charset=utf-8" });
+  const ext = String(filename).split(".").pop().toLowerCase();
+  const blob = content instanceof Blob ? content : new Blob([content], { type: TEXT_TYPES[ext] || "text/plain;charset=utf-8" });
   const url = URL.createObjectURL(blob);
   let revoked = false;
   const revoke = () => {
@@ -581,3 +587,65 @@ browser.runtime.onMessage.addListener((msg, sender) => {
     showBadge(tab.id, false, "failed: " + ((e && e.message) || e));
   });
 });
+
+/* ---------- single-file snapshot ---------- */
+
+const SNAPSHOT_MAX_KEY = "snapshotMaxMb";
+
+// Runs in the page: the snapshot plus the readable text for the companion.
+function pageSnapshot(maxBytes) {
+  const result = globalThis.STCSnapshot.snapshot(document, { maxBytes });
+  let cap = null;
+  try {
+    cap = globalThis.STCExtract.capture(document, { useSelection: false });
+  } catch (_) {
+    /* the text is a bonus; the snapshot stands on its own */
+  }
+  return { result, cap };
+}
+
+async function sendSnapshot(tab, opts) {
+  if (!tab || tab.id === undefined) return;
+  const tabId = tab.id;
+  const o = opts || {};
+  try {
+    setBusyBadge(tabId, "saving the page as a single file");
+    const maxMb = Number(await getSetting(SNAPSHOT_MAX_KEY, 50)) || 50;
+    const maxBytes = maxMb * 1024 * 1024;
+    await browser.scripting.executeScript({ target: { tabId }, files: ["md.js", "extract.js", "snapshot.js"] });
+    const { result, cap } = resultOf(
+      await browser.scripting.executeScript({ target: { tabId }, func: pageSnapshot, args: [maxBytes] })
+    );
+    const info = pageInfoOf(tab);
+    const now = new Date();
+    const stem = STCMarkdown.makeStem((cap && cap.title) || info.title || info.site, now);
+    const files = STCSnapshot.snapshotFilenames(stem);
+    const sink = newSink();
+    let htmlName = null;
+    if (result.html) {
+      htmlName = (await sink.save(files.html, result.html, "snapshot", groupOf(stem))).name;
+      result.html = null;
+    }
+    const build = (via) =>
+      STCSnapshot.buildSnapshotDocument({
+        url: info.url,
+        title: (cap && cap.title) || info.title,
+        site: info.site,
+        capturedAt: now.toISOString(),
+        file: htmlName,
+        result,
+        markdown: cap && cap.markdown,
+        extractor: cap && cap.extractor,
+        savedVia: via,
+        note: o.note,
+        maxBytes,
+      });
+    const md = (await sink.save(files.md, build, "snapshot", groupOf(stem))).name;
+    const size = STCNative.formatBytes(result.bytes);
+    if (result.tooLarge) showBadge(tabId, false, "page too large for one file (" + size + "); saved " + md + " only");
+    else showBadge(tabId, true, "saved " + htmlName + " (" + size + ") + " + md + " " + sink.describe());
+  } catch (e) {
+    console.error("Send to Claude (snapshot) failed:", e);
+    showBadge(tabId, false, "snapshot failed: " + ((e && e.message) || e));
+  }
+}
