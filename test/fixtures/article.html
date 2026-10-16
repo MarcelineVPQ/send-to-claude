@@ -1,0 +1,34 @@
+<!doctype html>
+<html><head><title>How Sprites Work | Example Blog</title><style>.x{color:red}</style></head>
+<body>
+<header class="site"><nav><a href="/">Home</a><a href="/about">About</a></nav></header>
+<aside><p>Subscribe to our newsletter!</p></aside>
+<article>
+  <header><h1>How Sprites Work</h1><p>By Marcy</p></header>
+  <p>Sprites are <strong>small images</strong> drawn <em>many times</em>. See <a href="/docs/sprites">the docs</a>.</p>
+  <h2>Steps</h2>
+  <ol>
+    <li>Load the sheet</li>
+    <li>Pick a frame
+      <ul><li>by index</li><li>by name</li></ul>
+    </li>
+  </ol>
+  <blockquote><p>Pixels are honest.</p></blockquote>
+  <pre><code class="language-js">const frame = sheet[3];
+if (frame) draw(frame);</code></pre>
+  <p>Inline <code>draw()</code> call.</p>
+  <figure><img src="/img/sheet.png" alt="A sprite sheet"><figcaption>The sheet</figcaption></figure>
+  <table>
+    <tr><th>Size</th><th>Use</th></tr>
+    <tr><td>16x16</td><td>Items</td></tr>
+    <tr><td>32x32</td><td>Characters | NPCs</td></tr>
+  </table>
+  <p hidden>Secret hidden text</p>
+  <p style="display:none">Invisible inline-style text</p>
+  <div aria-hidden="true">Aria hidden text</div>
+  <form><input name="q"><button>Search</button><p>Form text</p></form>
+  <script>console.log("no")</script>
+  <footer><p>Share this article</p></footer>
+</article>
+<footer class="site"><p>Copyright footer</p></footer>
+</body></html>

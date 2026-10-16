@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <!-- Speech bubble with a down-arrow: "save this page for later". Original artwork. -->
+  <path d="M10 6h44a6 6 0 0 1 6 6v30a6 6 0 0 1-6 6H28l-12 10v-10h-6a6 6 0 0 1-6-6V12a6 6 0 0 1 6-6z"
+        fill="#2b6cb0" stroke="#1a4480" stroke-width="2" stroke-linejoin="round"/>
+  <path d="M32 14v18" stroke="#ffffff" stroke-width="6" stroke-linecap="round"/>
+  <path d="M22 26l10 10 10-10" fill="none" stroke="#ffffff" stroke-width="6"
+        stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
