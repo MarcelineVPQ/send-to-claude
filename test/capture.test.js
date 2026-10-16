@@ -200,3 +200,22 @@ test("dataUrlToBytes decodes base64 locally", () => {
   assert.deepEqual(Array.from(bytes), [137, 80, 78, 71]);
   assert.throws(() => C.dataUrlToBytes("https://example.com/x.png"));
 });
+
+/* ---------- names from tab titles ---------- */
+
+test("old Reddit tab title: the ' : subreddit' suffix does not end up in the file name", () => {
+  // Live report: "...-greebles-greebles-shot.png" came from the tab title
+  // "Donna is calling the greebles : greebles" (post title : subreddit).
+  const title = M.cleanTitle("Donna is calling the greebles : greebles", "old.reddit.com");
+  assert.equal(title, "Donna is calling the greebles");
+  const [png] = C.shotFilenames(M.makeStem(title, new Date(2026, 9, 15, 20, 17)), 1);
+  assert.equal(png, "claude-inbox/2026-10-15-2017-donna-is-calling-the-greebles-shot.png");
+  assert.equal(C.companionFilename(M.makeStem(title, new Date(2026, 9, 15, 20, 17))), "claude-inbox/2026-10-15-2017-donna-is-calling-the-greebles-shot.md");
+});
+
+test("cleanTitle: new Reddit, YouTube and X suffixes; other sites untouched", () => {
+  assert.equal(M.cleanTitle("Best way? : r/PixelArt", "www.reddit.com"), "Best way?");
+  assert.equal(M.cleanTitle("(3) My video - YouTube", "www.youtube.com"), "My video");
+  assert.equal(M.cleanTitle('Ann on X: "hi" / X', "x.com"), 'Ann on X: "hi"');
+  assert.equal(M.cleanTitle("Ratio : 2", "example.com"), "Ratio : 2");
+});

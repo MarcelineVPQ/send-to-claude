@@ -367,6 +367,20 @@
     return s || "page";
   }
 
+  /**
+   * A tab title without the site's own suffix, for file names and headings:
+   * old Reddit "Post : subreddit", new Reddit "Post : r/sub", "Video - YouTube",
+   * "Name on X: ... / X". Other titles are returned as they are.
+   */
+  function cleanTitle(title, site) {
+    let t = String(title || "").replace(/\s+/g, " ").trim();
+    const host = String(site || "").toLowerCase();
+    if (/(^|\.)reddit\.com$/.test(host)) t = t.replace(/\s+:\s+(r\/)?[A-Za-z0-9_]+$/, "");
+    else if (/(^|\.)youtube\.com$/.test(host)) t = t.replace(/^\(\d+\)\s+/, "").replace(/\s+-\s+YouTube$/, "");
+    else if (/(^|\.)(x|twitter)\.com$/.test(host)) t = t.replace(/\s+\/\s+(X|Twitter)$/, "");
+    return t.trim() || String(title || "").trim();
+  }
+
   function pad2(n) {
     return String(n).padStart(2, "0");
   }
@@ -385,7 +399,7 @@
     return makeStem(title, date) + ".md";
   }
 
-  const api = { htmlToMarkdown, frontMatter, buildDocument, slugify, makeStem, makeFilename, isBlock };
+  const api = { htmlToMarkdown, frontMatter, buildDocument, slugify, makeStem, makeFilename, isBlock, cleanTitle };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.STCMarkdown = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);

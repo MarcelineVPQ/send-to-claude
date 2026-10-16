@@ -92,6 +92,18 @@ browser.runtime.onMessage.addListener((msg, sender) => {
 
 const badgeTimers = new Map();
 
+// Settings kept in storage.local (never synced). See options/options.js.
+const EXPAND_SPEED_KEY = "expandSpeed";
+
+async function getSetting(key, fallback) {
+  try {
+    const v = (await browser.storage.local.get(key))[key];
+    return v === undefined ? fallback : v;
+  } catch (_) {
+    return fallback;
+  }
+}
+
 function setBusyBadge(tabId, status) {
   clearTimeout(badgeTimers.get(tabId));
   browser.action.setBadgeBackgroundColor({ color: "#1565c0", tabId }).catch(() => {});
@@ -141,20 +153,20 @@ async function extractFromTab(tabId, selectionText) {
 }
 
 // Runs in the page: expand, then capture. Only clicks the page's own controls.
-async function pageExpandAndCapture() {
+async function pageExpandAndCapture(speed) {
   const state = (globalThis.STCExpandState = { cancelled: false });
   let last = { round: 0, clicks: 0 };
   const ping = () => browser.runtime.sendMessage({ type: "stc-progress", ...last }).catch(() => {});
   const heartbeat = setInterval(ping, 5000);
   let stats;
   try {
-    stats = await globalThis.STCExpand.expandAll(document, {
+    stats = await globalThis.STCExpand.expandAll(document, Object.assign(globalThis.STCExpand.speedOptions(speed), {
       isCancelled: () => state.cancelled,
       onProgress: (round, clicks) => {
         last = { round, clicks };
         ping();
       },
-    });
+    }));
   } finally {
     clearInterval(heartbeat);
     globalThis.STCExpandState = null;
@@ -175,7 +187,8 @@ async function expandAndSend(tab) {
   setBusyBadge(tabId);
   try {
     await browser.scripting.executeScript({ target: { tabId }, files: ["md.js", "extract.js", "expand.js"] });
-    const capture = resultOf(await browser.scripting.executeScript({ target: { tabId }, func: pageExpandAndCapture }));
+    const speed = await getSetting(EXPAND_SPEED_KEY, "fast");
+    const capture = resultOf(await browser.scripting.executeScript({ target: { tabId }, func: pageExpandAndCapture, args: [speed] }));
     running.delete(tabId);
     await deliver(tabId, capture);
   } catch (e) {
@@ -332,7 +345,7 @@ function pageInfoOf(tab) {
   } catch (_) {
     /* about: pages */
   }
-  return { url: tab.url || "", title: (tab.title || "").replace(/\s+/g, " ").trim(), site };
+  return { url: tab.url || "", title: STCMarkdown.cleanTitle(tab.title, site), site };
 }
 
 async function measureTab(tabId) {
@@ -494,7 +507,7 @@ function pageStartPicker(lastAction) {
         const element = globalThis.STCPicker.describeElement(el, r);
         const msg = { action, element };
         const doc = document;
-        msg.page = { url: doc.URL, title: (doc.title || "").replace(/\s+/g, " ").trim(), site: location.hostname };
+        msg.page = { url: doc.URL, title: globalThis.STCMarkdown.cleanTitle(doc.title, location.hostname), site: location.hostname };
         if (action !== "shot") msg.capture = globalThis.STCExtract.captureElement(doc, el, { element });
         if (action !== "text") {
           const metrics = globalThis.STCCapture.measurePage(window);

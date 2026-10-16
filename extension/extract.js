@@ -26,7 +26,7 @@
     } catch (_) {
       /* about:blank and friends */
     }
-    let title = (doc.title || "").replace(/\s+/g, " ").trim();
+    let title = MD.cleanTitle(doc.title, site);
     if (!title) {
       const og = doc.querySelector('meta[property="og:title"]');
       title = (og && og.getAttribute("content")) || text(doc.querySelector("h1"));
@@ -89,12 +89,25 @@
     return lines.map(quote).join("\n");
   }
 
-  function commentsSection(comments, total, note) {
+  /** "continue this thread" links: deeper replies on pages we never open. */
+  function deepThreadLinks(doc) {
+    let n = 0;
+    for (const a of doc.querySelectorAll(".deepthread a, a")) {
+      if (/continue this thread/i.test(a.textContent || "")) n++;
+    }
+    return n;
+  }
+
+  function commentsSection(comments, total, note, deep) {
     const loaded = comments.length;
     const totalNum = Number(total);
-    const of = Number.isFinite(totalNum) && total !== null && total !== "" ? " of " + totalNum : "";
+    const hasTotal = Number.isFinite(totalNum) && total !== null && total !== "";
+    const of = hasTotal ? " of " + totalNum : "";
+    const why = deep && hasTotal && totalNum > loaded
+      ? " (deep threads behind 'continue this thread' are not followed; the total also counts deleted and removed comments)"
+      : "";
     const extra = note ? " · " + note : "";
-    const out = ["## Comments", "", "*" + loaded + " comments loaded" + of + extra + "*"];
+    const out = ["## Comments", "", "*" + loaded + " comments loaded" + of + why + extra + "*"];
     for (const c of comments) out.push("", renderComment(c));
     return out.join("\n");
   }
@@ -195,8 +208,10 @@
         body: bodyEl ? MD.htmlToMarkdown(bodyEl, { skip: isHidden }) : "",
       };
     });
-    parts.push(commentsSection(comments, total, note));
+    const deep = deepThreadLinks(doc);
+    parts.push(commentsSection(comments, total, note, deep));
     meta.comments_loaded = comments.length;
+    if (deep) meta.deep_threads_not_followed = deep;
     if (numOrNull(total) !== null) meta.comments_total = numOrNull(total);
 
     if (!title && !comments.length) return null;
@@ -297,8 +312,10 @@
 
     const comments = [];
     if (commentArea) walkOldComments(commentArea.querySelector(":scope > .sitetable"), 0, comments);
-    parts.push(commentsSection(comments, total, note));
+    const deep = deepThreadLinks(doc);
+    parts.push(commentsSection(comments, total, note, deep));
     meta.comments_loaded = comments.length;
+    if (deep) meta.deep_threads_not_followed = deep;
     if (numOrNull(total) !== null) meta.comments_total = numOrNull(total);
 
     if (!title && !comments.length) return null;

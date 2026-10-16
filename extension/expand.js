@@ -6,8 +6,12 @@
  * between rounds, like a person clicking. It makes no requests of its own:
  * any loading is done by the page's own code in response to the click.
  *
- * Hard caps: 15 rounds, 60 s total, 25 clicks per round, 150-250 ms between
- * clicks. Esc (or a cancel flag set by background.js) stops it early.
+ * Hard caps: 15 rounds, 60 s total, 25 clicks per round. Speed presets:
+ * "fast" (default) 80-140 ms between clicks, settled after 400 ms without
+ * DOM changes and no clicked loader still loading, at most 4 s per round;
+ * "normal" (1.1 timings) 150-250 ms, 800 ms, 10 s. All loaders found in a
+ * round are clicked before it waits to settle. Esc (or a cancel flag set by
+ * background.js) stops it early.
  *
  * expandAll(doc, options) -> Promise<{ kind, rounds, clicks, stopped }>
  * Loaded by background.js (page) and by the Node tests (module.exports).
@@ -15,15 +19,46 @@
 (function (root) {
   "use strict";
 
-  const DEFAULTS = {
-    maxRounds: 15,
-    maxMs: 60000,
-    maxClicksPerRound: 25,
-    clickDelayMin: 150,
-    clickDelayMax: 250,
-    idleMs: 800, // DOM counts as settled after this long without mutations
-    settleMaxMs: 10000, // never wait longer than this for one round to settle
+  const PRESETS = {
+    fast: { clickDelayMin: 80, clickDelayMax: 140, idleMs: 400, settleMaxMs: 4000 },
+    normal: { clickDelayMin: 150, clickDelayMax: 250, idleMs: 800, settleMaxMs: 10000 },
   };
+
+  const DEFAULTS = Object.assign(
+    {
+      maxRounds: 15,
+      maxMs: 60000,
+      maxClicksPerRound: 25,
+      // idleMs: DOM counts as settled after this long without mutations;
+      // settleMaxMs: never wait longer than this for one round to settle.
+    },
+    PRESETS.fast
+  );
+
+  /** Options for a speed name ("fast" | "normal"); unknown names -> fast. */
+  function speedOptions(speed) {
+    return Object.assign({}, PRESETS[speed] || PRESETS.fast);
+  }
+
+  const LOADING_TEXT = /\bloading\b/i;
+
+  /**
+   * Is a clicked loader still loading? Old Reddit turns the "load more
+   * comments" link text into "loading..."; new Reddit shows a spinner in the
+   * faceplate-partial that holds the button.
+   */
+  function stillLoading(target) {
+    if (!target || target.fallbackUncollapse) return false;
+    const partial = target.closest && target.closest("faceplate-partial");
+    if (partial) {
+      if (!partial.isConnected) return false;
+      if (partial.getAttribute("aria-busy") === "true") return true;
+      return !!partial.querySelector('faceplate-loader, [aria-busy="true"], [role="progressbar"], .animate-spin');
+    }
+    const more = target.closest && target.closest(".morecomments");
+    if (more) return more.isConnected && LOADING_TEXT.test(more.textContent || "");
+    return false;
+  }
 
   const MORE_TEXT = /\b(\d[\d,.]*k?\s+)?more\s+(repl(y|ies)|comments?)\b|\bview\s+more\s+comments\b|\bload\s+more\b/i;
 
@@ -118,10 +153,10 @@
 
   /**
    * Resolve once the DOM has had no childList/characterData mutations for
-   * idleMs, or after maxMs, or as soon as shouldStop() is true.
-   * Resolves to "idle", "timeout" or "stopped".
+   * idleMs and isBusy() (optional) is false, or after maxMs, or as soon as
+   * shouldStop() is true. Resolves to "idle", "timeout" or "stopped".
    */
-  function waitForIdle(doc, idleMs, maxMs, shouldStop) {
+  function waitForIdle(doc, idleMs, maxMs, shouldStop, isBusy) {
     const win = doc.defaultView;
     const MO = (win && win.MutationObserver) || root.MutationObserver;
     return new Promise((resolve) => {
@@ -134,7 +169,7 @@
         const now = Date.now();
         let result = null;
         if (shouldStop && shouldStop()) result = "stopped";
-        else if (now - last >= idleMs) result = "idle";
+        else if (now - last >= idleMs && !(isBusy && isBusy())) result = "idle";
         else if (now - start >= maxMs) result = "timeout";
         if (result) {
           clearInterval(timer);
@@ -201,9 +236,11 @@
         stats.rounds++;
         progress();
         let n = 0;
+        const roundClicked = [];
         for (const t of targets) {
           if (n >= o.maxClicksPerRound || stop()) break;
           clicked.add(t.fallbackUncollapse || t);
+          roundClicked.push(t);
           try {
             click(t);
           } catch (_) {
@@ -217,7 +254,8 @@
         progress();
         const remaining = o.maxMs - (Date.now() - start);
         if (remaining <= 0) continue; // loop top reports time-limit
-        await waitForIdle(doc, o.idleMs, Math.min(o.settleMaxMs, remaining), stop);
+        const busy = () => roundClicked.some(stillLoading);
+        await waitForIdle(doc, o.idleMs, Math.min(o.settleMaxMs, remaining), stop, busy);
       }
     } finally {
       if (win) win.removeEventListener("keydown", onKey, true);
@@ -233,7 +271,7 @@
     return s;
   }
 
-  const api = { expandAll, waitForIdle, findTargets, detectKind, describe, DEFAULTS };
+  const api = { expandAll, waitForIdle, findTargets, detectKind, describe, stillLoading, speedOptions, DEFAULTS, PRESETS };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.STCExpand = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);

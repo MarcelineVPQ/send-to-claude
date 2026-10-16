@@ -8,7 +8,7 @@ const E = require("../extension/expand.js");
 const X = require("../extension/extract.js");
 const M = require("../extension/md.js");
 
-// Fast timings for tests; production defaults are 150-250 ms / 800 ms idle.
+// Very fast timings for tests; production presets are in E.PRESETS.
 const FAST = { clickDelayMin: 1, clickDelayMax: 2, idleMs: 30, settleMaxMs: 500 };
 
 let uid = 0;
@@ -163,7 +163,7 @@ test("old reddit: clicks .morecomments and collapsed .expand, never navigating l
   assert.equal(deepClicked, false);
   assert.equal(doc.querySelectorAll(".comment.collapsed").length, 0);
   const cap = X.capture(doc, { useSelection: false, note: E.describe(stats) });
-  assert.match(cap.markdown, /\*3 comments loaded of 9 · expanded: 1 round, 2 clicks\*/);
+  assert.match(cap.markdown, /\*3 comments loaded of 9 \(deep threads behind 'continue this thread' are not followed; the total also counts deleted and removed comments\) · expanded: 1 round, 2 clicks\*/);
 });
 
 /* ---------- caps ---------- */
@@ -244,9 +244,9 @@ test("cap: total time limit", async () => {
 test("production defaults match the spec", () => {
   assert.deepEqual(
     [E.DEFAULTS.maxRounds, E.DEFAULTS.maxMs, E.DEFAULTS.maxClicksPerRound, E.DEFAULTS.idleMs],
-    [15, 60000, 25, 800]
+    [15, 60000, 25, 400]
   );
-  assert.ok(E.DEFAULTS.clickDelayMin >= 150 && E.DEFAULTS.clickDelayMax <= 250);
+  assert.ok(E.DEFAULTS.clickDelayMin >= 80 && E.DEFAULTS.clickDelayMax <= 140);
 });
 
 /* ---------- cancel ---------- */
@@ -334,4 +334,65 @@ test("generic pages are not expanded", async () => {
   assert.equal(stats.clicks, 0);
   assert.equal(clicked, false);
   assert.equal(E.describe(stats), "");
+});
+
+/* ---------- speed presets and loading-aware settling ---------- */
+
+test("speed presets: fast is the default, normal keeps the 1.1 timings", () => {
+  assert.deepEqual(E.speedOptions("normal"), { clickDelayMin: 150, clickDelayMax: 250, idleMs: 800, settleMaxMs: 10000 });
+  assert.deepEqual(E.speedOptions("fast"), { clickDelayMin: 80, clickDelayMax: 140, idleMs: 400, settleMaxMs: 4000 });
+  assert.deepEqual(E.speedOptions("bogus"), E.speedOptions("fast"));
+  assert.equal(E.DEFAULTS.clickDelayMin, 80);
+  assert.equal(E.DEFAULTS.idleMs, 400);
+});
+
+test("waitForIdle keeps waiting while a clicked loader still says loading", async () => {
+  const dom = new JSDOM('<div class="morecomments"><a href="javascript:void 0">loading...</a></div>');
+  const doc = dom.window.document;
+  const a = doc.querySelector("a");
+  assert.equal(E.stillLoading(a), true);
+  // The page's code finishes loading after 120 ms without any further DOM noise.
+  setTimeout(() => (a.textContent = "load more comments (3 replies)"), 120);
+  const t0 = Date.now();
+  const res = await E.waitForIdle(doc, 20, 2000, null, () => E.stillLoading(a));
+  assert.equal(res, "idle");
+  assert.ok(Date.now() - t0 >= 110, "waited for the loader, not just the idle gap");
+  assert.equal(E.stillLoading(a), false);
+});
+
+test("stillLoading: new Reddit spinner inside the clicked partial; gone partial is done", () => {
+  const dom = new JSDOM('<faceplate-partial loading="action"><button>3 more replies</button><faceplate-loader></faceplate-loader></faceplate-partial>');
+  const doc = dom.window.document;
+  const b = doc.querySelector("button");
+  assert.equal(E.stillLoading(b), true);
+  doc.querySelector("faceplate-loader").remove();
+  assert.equal(E.stillLoading(b), false);
+  const p = doc.querySelector("faceplate-partial");
+  p.setAttribute("aria-busy", "true");
+  assert.equal(E.stillLoading(b), true);
+  p.remove();
+  assert.equal(E.stillLoading(b), false);
+});
+
+test("settle is capped per round even if a loader never finishes", async () => {
+  const dom = new JSDOM('<div class="morecomments"><a href="javascript:void 0">loading...</a></div>');
+  const t0 = Date.now();
+  const res = await E.waitForIdle(dom.window.document, 10, 150, null, () => true);
+  assert.equal(res, "timeout");
+  assert.ok(Date.now() - t0 < 600);
+});
+
+test("old Reddit: 'continue this thread' links explain why fewer comments are loaded", () => {
+  const html = `<!doctype html><html><head><title>T : sub</title></head><body>
+    <div id="siteTable"><div class="thing link" data-author="op" data-score="5" data-comments-count="2461" data-subreddit="sub" data-permalink="/r/sub/comments/x/t/">
+      <a class="title" href="/r/sub/comments/x/t/">T</a></div></div>
+    <div class="commentarea"><div class="sitetable">
+      <div class="thing comment" data-author="a"><div class="entry"><div class="usertext-body"><div class="md"><p>hi</p></div></div></div>
+        <div class="child"><div class="sitetable"><div class="deepthread"><a href="/r/sub/comments/x/t/abc/">continue this thread</a></div></div></div>
+      </div>
+    </div></div></body></html>`;
+  const doc = new JSDOM(html, { url: "https://old.reddit.com/r/sub/comments/x/t/" }).window.document;
+  const cap = X.capture(doc);
+  assert.match(cap.markdown, /\*1 comments loaded of 2461 \(deep threads behind 'continue this thread' are not followed; the total also counts deleted and removed comments\)\*/);
+  assert.equal(cap.meta.deep_threads_not_followed, 1);
 });
