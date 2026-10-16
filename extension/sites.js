@@ -561,6 +561,88 @@
     return { extractor: "bluesky", title, markdown: section("Posts", items, items.length + " posts loaded on the page"), meta: { posts_loaded: items.length } };
   }
 
+  /* ---------- Amazon product pages ---------- */
+
+  function readAmazon(doc, info) {
+    if (!hostIs(info.site, /(^|\.)amazon\.[a-z.]+$/i)) return null;
+    const title = firstText(doc, ["#productTitle", "#title"]);
+    if (!title) return null; // not a product page: generic reader
+    const asinMatch = (info.url || "").match(/\/dp\/([A-Z0-9]{10})/i);
+    const asin = attr(q(doc, "#ASIN, input[name='ASIN']"), "value") || (asinMatch ? asinMatch[1] : "");
+    const link = asin ? "https://" + info.site + "/dp/" + asin : info.url;
+    const price = firstText(doc, [
+      "#corePrice_feature_div .a-price .a-offscreen", "#corePriceDisplay_desktop_feature_div .a-price .a-offscreen",
+      "#apex_desktop .a-price .a-offscreen", "#price_inside_buybox", "#priceblock_ourprice", ".a-price .a-offscreen",
+    ]);
+    const listPrice = firstText(doc, ["#corePriceDisplay_desktop_feature_div .basisPrice .a-offscreen", ".basisPrice .a-offscreen"]);
+    const rating = (attr(q(doc, "#acrPopover"), "title") || firstText(doc, ["#acrPopover .a-icon-alt", "[data-hook='rating-out-of-text']"])).trim();
+    const ratings = firstText(doc, ["#acrCustomerReviewText"]);
+    const byline = firstText(doc, ["#bylineInfo"]);
+    const avail = firstText(doc, ["#availability"]);
+    const delivery = firstText(doc, ["#mir-layout-DELIVERY_BLOCK", "#deliveryBlockMessage"]);
+    const seller = firstText(doc, ["#merchantInfoFeature_feature_div .offer-display-feature-text", "#sellerProfileTriggerId", "#merchant-info"]);
+    const used = firstText(doc, ["#usedBuySection", "#usedAccordionRow .a-accordion-row"]);
+    const others = firstText(doc, ["#dynamic-aod-ingress-box", "#olpLinkWidget_feature_div", "[data-csa-c-content-id='odf-desktop-other-sellers']"]);
+    const badges = [firstText(doc, ["#acBadge_feature_div .ac-badge-text-primary", "#acBadge_feature_div"]), firstText(doc, ["#social-proofing-faceout-title-tk_bought"])].filter(Boolean);
+
+    const out = [];
+    out.push(joinMeta([byline, asin ? "ASIN " + asin : ""]));
+    out.push("Link: <" + link + ">");
+    const facts = [
+      ["Price", price + (listPrice && listPrice !== price ? " (list " + listPrice + ")" : "")],
+      ["Rating", joinMeta([rating, ratings])],
+      ["Availability", avail],
+      ["Delivery", delivery],
+      ["Sold by", seller],
+      ["Used", used],
+      ["Other sellers", others],
+      ["Badges", badges.join(" · ")],
+    ].filter((f) => f[1] && f[1].trim());
+    if (facts.length) out.push(facts.map((f) => "- **" + f[0] + ":** " + f[1].replace(/\s+/g, " ").trim()).join("\n"));
+
+    const variants = qa(doc, "#twister .a-row, #inline-twister-row-color_name, #inline-twister-row-size_name, #inline-twister-row-style_name")
+      .map((r) => text(r)).filter((t) => t && t.length < 200);
+    if (variants.length) out.push("## Options\n\n" + variants.map((v) => "- " + v).join("\n"));
+
+    const bullets = qa(doc, "#feature-bullets li, #featurebullets_feature_div li").map((li) => text(li)).filter(Boolean);
+    if (bullets.length) out.push("## About this item\n\n" + bullets.map((b) => "- " + b).join("\n"));
+
+    const desc = q(doc, "#productDescription") || q(doc, "#bookDescription_feature_div");
+    if (desc && text(desc)) out.push("## Description\n\n" + md(desc));
+
+    const specRows = qa(doc, "#productDetails_techSpec_section_1 tr, #productDetails_detailBullets_sections1 tr, #productOverview_feature_div tr, #poExpander tr")
+      .map((tr) => [text(q(tr, "th, td:first-child")), text(q(tr, "td:last-child"))])
+      .filter((r) => r[0] && r[1] && r[0] !== r[1]);
+    const detailBullets = qa(doc, "#detailBullets_feature_div li").map((li) => text(li).replace(/\s*:\s*/, ": ")).filter(Boolean);
+    const specs = specRows.map((r) => "- **" + r[0].replace(/[‎‏]/g, "") + ":** " + r[1].replace(/[‎‏]/g, ""))
+      .concat(detailBullets.map((d) => "- " + d.replace(/[‎‏]/g, "")));
+    if (specs.length) out.push("## Details\n\n" + Array.from(new Set(specs)).join("\n"));
+
+    const summary = firstText(doc, ["[data-hook='cr-insights-widget-summary']", "#product-summary"]);
+    if (summary) out.push("## Customers say\n\n" + summary);
+
+    const reviews = qa(doc, "[data-hook='review']").map((r) => ({
+      author: firstText(r, [".a-profile-name"]) || "[unknown]",
+      meta: joinMeta([
+        (firstText(r, ["[data-hook='review-star-rating'] .a-icon-alt", "[data-hook='cmps-review-star-rating'] .a-icon-alt", ".review-rating .a-icon-alt"]) || "").replace(/ out of 5 stars/, "/5"),
+        firstText(r, ["[data-hook='review-title'] span:not(.a-icon-alt):not(.a-letter-space)", "[data-hook='review-title']"]).replace(/^\d\.\d out of 5 stars\s*/, ""),
+        firstText(r, ["[data-hook='review-date']"]),
+        firstText(r, ["[data-hook='avp-badge']"]),
+        firstText(r, ["[data-hook='helpful-vote-statement']"]),
+      ]),
+      body: text(q(r, "[data-hook='review-body']")),
+      depth: 0,
+    }));
+    if (reviews.length) out.push(section("Reviews", reviews, reviews.length + " reviews loaded on the page"));
+
+    return {
+      extractor: "amazon",
+      title,
+      markdown: out.filter(Boolean).join("\n\n"),
+      meta: { asin, price: price || undefined, rating: rating || undefined, reviews_loaded: reviews.length },
+    };
+  }
+
   /* ---------- MediaWiki (Wikipedia) ---------- */
 
   const WIKI_CLUTTER = [
@@ -582,6 +664,7 @@
   /* ---------- entry points ---------- */
 
   const READERS = [
+    { name: "amazon", read: readAmazon },
     { name: "youtube", read: readYouTube },
     { name: "hackernews", read: readHackerNews },
     { name: "steam-store", read: readSteamStore },
@@ -633,6 +716,7 @@
     readTwitter,
     readBluesky,
     readMediaWiki,
+    readAmazon,
     renderItem,
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;

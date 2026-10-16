@@ -61,12 +61,25 @@
     return m[1] + marker + m[2] + marker + m[3];
   }
 
-  /** Drop utm_* tracking parameters from an absolute http(s) URL. */
+  // Amazon tracking/search parameters; th/psc (chosen variant) are kept.
+  const AMAZON_JUNK = /^(ref|ref_|crid|dib|dib_tag|qid|sprefix|sr|keywords|content-id|pd_rd_.*|pf_rd_.*|_encoding|ufe|smid|spIA|sp_csd|linkCode|tag|linkId|ascsubtag|social_share|starsLeft|skipTwisterOG)$/i;
+
+  /** Drop tracking parameters (utm_*, Amazon's) from an absolute http(s) URL. */
   function stripTracking(url) {
-    if (!/^https?:/i.test(url) || !/[?&]utm_/i.test(url)) return url;
+    if (!/^https?:/i.test(url)) return url;
     try {
       const u = new URL(url);
-      for (const k of Array.from(u.searchParams.keys())) if (/^utm_/i.test(k)) u.searchParams.delete(k);
+      const amazon = /(^|\.)amazon\.[a-z.]+$/i.test(u.hostname);
+      if (!amazon && !/[?&]utm_/i.test(url)) return url;
+      for (const k of Array.from(u.searchParams.keys())) {
+        if (/^utm_/i.test(k) || (amazon && AMAZON_JUNK.test(k))) u.searchParams.delete(k);
+      }
+      if (amazon) {
+        // /Some-Product-Name/dp/ASIN/ref=... -> /dp/ASIN
+        const m = u.pathname.match(/\/(?:dp|gp\/product)\/([A-Z0-9]{10})/i);
+        if (m) u.pathname = "/dp/" + m[1];
+        else u.pathname = u.pathname.replace(/\/ref=[^/]*$/i, "");
+      }
       return u.href;
     } catch (_) {
       return url;
@@ -212,8 +225,9 @@
           if (b) items.push("- " + b.replace(/\n/g, "\n  "));
           continue;
         }
-        const marker = ordered ? n++ + ". " : "- ";
         const body = blocks(li).join("\n");
+        if (!body.trim()) continue; // empty placeholders (lazy images, carousels)
+        const marker = ordered ? n++ + ". " : "- ";
         const pad = " ".repeat(marker.length);
         items.push(marker + body.replace(/\n/g, "\n" + pad));
       }

@@ -22,7 +22,7 @@
   }
 
   function pageInfo(doc) {
-    const url = doc.URL || (doc.location && doc.location.href) || "";
+    const url = MD.stripTracking(doc.URL || (doc.location && doc.location.href) || "");
     let site = "";
     try {
       site = new URL(url).hostname;
