@@ -123,6 +123,7 @@ const badgeTimers = new Map();
 
 // Settings kept in storage.local (never synced). See options/options.js.
 const EXPAND_SPEED_KEY = "expandSpeed";
+const DISCORD_MAX_KEY = "discordMaxMessages";
 
 async function getSetting(key, fallback) {
   try {
@@ -210,16 +211,36 @@ async function pageCapture(selText) {
 }
 
 async function extractFromTab(tabId, selectionText) {
-  await browser.scripting.executeScript({ target: { tabId }, files: ["md.js", "sites.js", "extract.js"] });
+  await browser.scripting.executeScript({ target: { tabId }, files: ["md.js", "discord.js", "sites.js", "extract.js"] });
   return resultOf(await browser.scripting.executeScript({ target: { tabId }, func: pageCapture, args: [selectionText] }));
 }
 
 // Runs in the page: expand, then capture. Only clicks the page's own controls.
-async function pageExpandAndCapture(speed) {
+// On Discord: scrolls the message list up to load older history instead.
+async function pageExpandAndCapture(speed, discordMax) {
   const state = (globalThis.STCExpandState = { cancelled: false });
   let last = { round: 0, clicks: 0 };
   const ping = () => browser.runtime.sendMessage({ type: "stc-progress", ...last }).catch(() => {});
   const heartbeat = setInterval(ping, 5000);
+  const D = globalThis.STCDiscord;
+  if (D && D.isDiscordPage(document)) {
+    let hist;
+    try {
+      hist = await D.collectHistory(document, {
+        maxMessages: discordMax,
+        isCancelled: () => state.cancelled,
+        onProgress: (round, seen) => {
+          last = { round, clicks: 0, label: "loading Discord history: " + seen + " of " + discordMax + " messages" };
+          ping();
+        },
+      });
+    } finally {
+      clearInterval(heartbeat);
+      globalThis.STCExpandState = null;
+    }
+    const supported = hist && hist.stopped !== "not-supported";
+    return globalThis.STCExtract.capture(document, { useSelection: false, discord: supported ? hist : null });
+  }
   let stats;
   try {
     stats = await globalThis.STCExpand.expandAll(document, Object.assign(globalThis.STCExpand.speedOptions(speed), {
@@ -249,9 +270,10 @@ async function expandAndSend(tab, opts) {
   running.add(tabId);
   setBusyBadge(tabId);
   try {
-    await browser.scripting.executeScript({ target: { tabId }, files: ["md.js", "sites.js", "extract.js", "expand.js"] });
+    await browser.scripting.executeScript({ target: { tabId }, files: ["md.js", "discord.js", "sites.js", "extract.js", "expand.js"] });
     const speed = await getSetting(EXPAND_SPEED_KEY, "fast");
-    const capture = resultOf(await browser.scripting.executeScript({ target: { tabId }, func: pageExpandAndCapture, args: [speed] }));
+    const discordMax = Math.min(2000, Math.max(20, Math.round(Number(await getSetting(DISCORD_MAX_KEY, 200)) || 200)));
+    const capture = resultOf(await browser.scripting.executeScript({ target: { tabId }, func: pageExpandAndCapture, args: [speed, discordMax] }));
     running.delete(tabId);
     await deliver(tabId, capture, { note: o.note });
   } catch (e) {
@@ -621,7 +643,7 @@ async function startPicker(tab, opts) {
     } catch (_) {
       /* storage unavailable: use the default */
     }
-    await browser.scripting.executeScript({ target: { tabId }, files: ["md.js", "sites.js", "extract.js", "capture.js", "picker.js"] });
+    await browser.scripting.executeScript({ target: { tabId }, files: ["md.js", "discord.js", "sites.js", "extract.js", "capture.js", "picker.js"] });
     const state = resultOf(await browser.scripting.executeScript({ target: { tabId }, func: pageStartPicker, args: [last, o.note || ""] }));
     if (state === "started") setBusyBadge(tabId, "pick an area (Esc to cancel)");
     else clearBadge(tabId);
@@ -694,7 +716,7 @@ async function sendSnapshot(tab, opts) {
     setBusyBadge(tabId, "saving the page as a single file");
     const maxMb = Number(await getSetting(SNAPSHOT_MAX_KEY, 50)) || 50;
     const maxBytes = maxMb * 1024 * 1024;
-    await browser.scripting.executeScript({ target: { tabId }, files: ["md.js", "sites.js", "extract.js", "snapshot.js"] });
+    await browser.scripting.executeScript({ target: { tabId }, files: ["md.js", "discord.js", "sites.js", "extract.js", "snapshot.js"] });
     const { result, cap } = resultOf(
       await browser.scripting.executeScript({ target: { tabId }, func: pageSnapshot, args: [maxBytes] })
     );
@@ -766,7 +788,7 @@ async function startNoteBox(tab) {
   const tabId = tab.id;
   try {
     const last = await getSetting(NOTE_KIND_KEY, "page");
-    await browser.scripting.executeScript({ target: { tabId }, files: ["md.js", "sites.js", "extract.js", "notebox.js"] });
+    await browser.scripting.executeScript({ target: { tabId }, files: ["md.js", "discord.js", "sites.js", "extract.js", "notebox.js"] });
     const state = resultOf(await browser.scripting.executeScript({ target: { tabId }, func: pageStartNoteBox, args: [last] }));
     if (state === "started") setBusyBadge(tabId, "write a note (Esc to cancel)");
     else clearBadge(tabId);
@@ -1012,7 +1034,7 @@ async function scrollAndSend(tab, opts) {
   running.add(tabId);
   setBusyBadge(tabId, "scrolling to load (click or Esc to stop)");
   try {
-    await browser.scripting.executeScript({ target: { tabId }, files: ["md.js", "sites.js", "extract.js", "expand.js", "scroll.js"] });
+    await browser.scripting.executeScript({ target: { tabId }, files: ["md.js", "discord.js", "sites.js", "extract.js", "expand.js", "scroll.js"] });
     const capture = resultOf(await browser.scripting.executeScript({ target: { tabId }, func: pageScrollAndCapture }));
     running.delete(tabId);
     await deliver(tabId, capture, { note: o.note });

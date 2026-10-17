@@ -15,7 +15,7 @@ It only captures when you click, from the current tab (or the tabs you highlight
 |---|---|---|
 | Send to Claude (several highlighted tabs: each one + an index) | toolbar button; right-click → **Send to Claude** (page or selection) | **Ctrl+Shift+L** |
 | Send with note… | right-click → **Send with note…** | **Ctrl+Alt+N** |
-| Expand all, then send | right-click → **Expand all, then send to Claude** | **Ctrl+Shift+U** |
+| Expand all, then send (Reddit: expand comments; Discord: load older history) | right-click → **Expand all, then send to Claude** | **Ctrl+Shift+U** |
 | Scroll to load, then send | right-click → **Scroll to load, then send** | **Ctrl+Alt+L** |
 | Pick an area to send | right-click → **Pick an area to send** | **Ctrl+Alt+P** |
 | Send screenshot (visible) | right-click → **Screenshot** → **Send screenshot (visible)** | **Ctrl+Alt+S** |
@@ -80,7 +80,7 @@ GC only ever deletes files from its index that are not kept (pinned) and are unc
 Opened from the page menu (**Settings…**) or about:addons. It shows:
 
 - where captures go: the helper and its inbox, or Firefox downloads plus how to install the helper; **Check again**
-- **Expand speed**: Fast (default) or Normal (the 1.1 timings); the single-file size cap (default 50 MB)
+- **Expand speed**: Fast (default) or Normal (the 1.1 timings); **Discord history** (messages to load, default 200); the single-file size cap (default 50 MB)
 - **Send several tabs**: Allow / Revoke for the optional permission (see below)
 - the clean-up policy, **Clean now** (preview, then confirm), and the recent captures with **Keep** / **Unkeep** (helper only)
 - the shortcut list and a **Change shortcuts…** button
@@ -188,7 +188,31 @@ Reddit's total count includes deep threads behind "continue this thread" links (
 
 The badge shows **…** and then the round number while it works. Press **Esc** in the page, or click the toolbar button (or the shortcut, or the menu item) again, to stop early: what is loaded so far is sent. The file notes the result, e.g. `*212 comments loaded of 340 · expanded: 6 rounds, 48 clicks*`, plus `expanded:` (and `expand_stopped:` if a limit or cancel ended it) in the front matter.
 
-On other sites it just sends the page (no expansion).
+On Discord it loads older history instead (see [Discord](#discord)). On other sites it just sends the page (no expansion).
+
+## Discord
+
+Use Discord **in Firefox** at <https://discord.com/app> (the desktop app cannot run extensions). Open a channel, thread or DM, then:
+
+- **Ctrl+Shift+L** (or the toolbar button): sends the messages Discord has on the page right now, usually the last 50 or so plus whatever you scrolled through.
+- **Ctrl+Shift+U** (Expand all, then send): scrolls the message list **up** so Discord loads older history, until **200** messages are loaded (change it in Settings → **Discord history**, 20 to 2000), the start of the conversation shows, or a limit hits (80 scroll steps, 60 seconds). **Esc**, or the button/shortcut again, stops early and sends what it has. Discord drops messages from the page when they scroll far away, so every message is kept by its id as it goes by and the file is put together in order. Afterwards the list goes back to where you were (to the newest messages if you were at the bottom; Discord's own "Jump to present" is used if needed).
+
+Each message has the author's display name (an `[APP]` tag for bots), the time from the page's `<time datetime>` (ISO, UTC), "edited" with its time, and:
+
+- `↪ replying to @name: snippet` for replies
+- the text with Discord markdown kept: **bold**, *italic*, __underline__, ~~strike~~, `inline code`, fenced code blocks with the language, `> quotes`, `||spoilers||` (the hidden text is included), lists; headings become bold lines; links as Markdown links, mentions as `@name`, channel links as `#name`, custom emoji as `:name:`, Unicode emoji as themselves
+- `- attachment: [file.png](https://cdn.discordapp.com/attachments/...)` for images, videos and files (the CDN links are signed and expire after a while, as on Discord)
+- `- embed: Provider · Author · [Title](url)`, then the description, fields and footer
+- `reactions: 👍 2, 😭 2`
+- system messages (joins, pins, threads started) as one line: `*— Bob pinned a message to this channel. … (time)*`
+
+Messages by the same author in a row are grouped under one bold header like on Discord ("cozy" mode hides the repeated headers; the reader gives those messages to the right author), each with its own time line. A message the reader cannot make sense of is kept as `[unparsed] <its text>` instead of being dropped.
+
+Front matter: `extractor: "discord"`, `server`, `channel`, `thread` (when it is a thread), `discord_page` (`channel`, `thread` or `dm`), `messages_loaded`, `oldest_message`, `newest_message`, and after Ctrl+Shift+U `history_rounds`, `history_stopped` (`count`, `start`, `cancelled`, `time-limit`, `round-limit`), `history_start_reached` and `scroll_restored`. The summary line reads like `Discord · 42 Pixel Studios · #dev-chat · 200 messages · 2026-10-12 to 2026-10-16`.
+
+Supported pages: server channels (`/channels/<server>/<channel>`), message jump links (`/channels/<server>/<channel>/<message>`), threads and forum posts in full view or in the side panel (`/channels/<server>/<channel>/threads/<thread>`; with the panel open, the panel's thread is sent), voice-channel text chat, DMs and group DMs (`/channels/@me/<id>`, server `Direct Messages`). **Not supported:** the forum channel's post list (the grid of posts): it falls back to the generic extractor; open a post to send it.
+
+It only reads what the page shows and scrolls the list you are looking at. No Discord API calls, no tokens, nothing is typed or sent: self-bots are against Discord's terms, and this is not one. Discord's class names are hashed and change, so the reader keys on ids (`chat-messages-*`, `message-content-*`, `message-username-*`, `message-accessories-*`), roles, `aria-*` attributes and `<time datetime>`. It was written from knowledge of Discord's markup and tested on a hand-made fixture, **not yet on the live site**.
 
 ## What it extracts
 
@@ -203,6 +227,7 @@ On other sites it just sends the page (no expansion).
    - **Discourse** topics (posts loaded on the page, also the no-JS markup) and **phpBB** threads: posts with author, time (and subject).
    - **X/Twitter** and **Bluesky** threads: the posts loaded on the page, with handle, time, images, stats and quotes.
    - **Wikipedia / MediaWiki**: the article without "[edit]" links, citation markers, the table of contents, hatnotes and navboxes.
+   - **Discord** (`discord.com/channels/...` in Firefox): the messages in the open channel, thread or DM; see [Discord](#discord).
    - **Amazon** (all storefronts: .com, .co.uk, .de, .co.jp, ...): product pages (price, deal, coupon, Subscribe & Save, stock/pre-order/Renewed state, seller and ships-from, book formats, A+ text and image alt texts, comparison tables, details, rating histogram, reviews), order history, order details (items, address, card type + last 4, order summary table), search results (sponsored ones marked), review pages, cart, wish lists, and the robot-check page (extractor `amazon-captcha`). Links are cleaned to `/dp/ASIN` on the same host.
 5. **Any other page**: the best of `<article>`, `<main>`, `[role=main]`, else `<body>`, with navigation, headers, footers, sidebars, forms, scripts and hidden elements removed. Headings, paragraphs, lists, links, quotes, code blocks, images (alt + URL) and simple tables become Markdown. Lists inside table cells are joined with "; ". `utm_*` parameters are removed from link and image URLs.
 
@@ -218,14 +243,14 @@ captured_at: "2026-10-15T12:00:00.000Z"
 note: "…"                  # only with Send with note…
 extractor: "generic-article"
 saved_via: "helper"        # or "downloads"
-stc_version: "1.3.0"       # the extension version (also in screenshot companions)
+stc_version: "1.3.2"       # the extension version (also in screenshot companions)
 ---
 ```
 
 ## Privacy
 
 - Runs only when you click or press a shortcut. Nothing runs in the background, nothing crawls.
-- "Expand all" and "Scroll to load" only click or scroll the current tab; the YouTube reader only clicks the page's own "Show transcript". Any loading is the page's own.
+- "Expand all" and "Scroll to load" only click or scroll the current tab (on Discord, "Expand all" only scrolls the message list you are looking at); the YouTube reader only clicks the page's own "Show transcript". Any loading is the page's own.
 - Reads the DOM of the current tab only (`activeTab`). The other highlighted tabs are read only with the optional all-sites permission you grant in Settings, and only when you press Send.
 - Makes no network requests and has no telemetry. Files go to `~/claude-inbox/` (helper) or `Downloads/claude-inbox/`, and Markdown to your clipboard; nowhere else. The one download is a link you chose with **Send linked file**, done by Firefox.
 - Image and link URLs are written into files as text; they are not fetched.
@@ -239,7 +264,7 @@ stc_version: "1.3.0"       # the extension version (also in screenshot companion
 | `downloads` | The fallback save into `Downloads/claude-inbox/` (and the names Firefox actually gave files), and **Send linked file**: Firefox downloads the link, then the helper moves it. |
 | `clipboardWrite` | Copy the Markdown to the clipboard. |
 | `menus` | The right-click items on the page, on links and on the toolbar button. |
-| `storage` | Small settings in `storage.local`, never synced: last picker button, last note-box kind, expand speed, single-file size cap. |
+| `storage` | Small settings in `storage.local`, never synced: last picker button, last note-box kind, expand speed, Discord history size, single-file size cap. |
 | `nativeMessaging` | Talk to the optional helper that writes into `~/claude-inbox/` and does clean-up. Without the helper, saves fall back to downloads. |
 | optional `<all_urls>` (host) | Off by default. Only for **Send several tabs**: activeTab covers just the current tab, so reading the other highlighted tabs needs host access. Granted and revoked in Settings, used only when you press Send with several tabs highlighted. `tabs` is not requested: it gives no script access. |
 
@@ -279,6 +304,7 @@ extension/
   notebox.js      "Send with note…" overlay (closed shadow root)
   scroll.js       scroll-to-load loop
   expand.js       "expand all" loop (Reddit)
+  discord.js      Discord reader and the history loader (scrolls the message list up)
   extract.js      selection, Reddit, site readers, generic
   sites.js        site readers (YouTube, HN, Lemmy, Steam, Discourse, phpBB, X, Bluesky, MediaWiki, Amazon)
   md.js           HTML → Markdown, front matter, notes, slug and file names

@@ -78,7 +78,7 @@ test("snapshot: scripts, handlers, frames, base and refresh removed; styles inli
   );
   const r = S.snapshot(doc, { now: NOW, imageToDataUrl: encoder() });
   const html = r.html;
-  assert.ok(html.startsWith("<!DOCTYPE html>\n<!--\n  Saved by Send to Claude from https://app.example.com/docs/page.html\n  at 2026-10-15T12:00:00.000Z"));
+  assert.ok(html.startsWith("<!DOCTYPE html>\n<!--\n  Saved by C Send from https://app.example.com/docs/page.html\n  at 2026-10-15T12:00:00.000Z"));
   assert.doesNotMatch(html, /<script|alert\(1\)|onclick|javascript:|http-equiv|<noscript|<iframe|rel="preload"/);
   assert.match(html, /<meta charset="utf-8"><base href="https:\/\/app\.example\.com\/docs\/">/);
   assert.match(html, /<style>h1 \{\s*color: rgb\(1, 2, 3\);?\s*\}<\/style>/);

@@ -416,7 +416,7 @@
 
     const Sites = sites();
     if (Sites) {
-      const res = Sites.read(doc, info, { transcript: opts.transcript }, notes);
+      const res = Sites.read(doc, info, { transcript: opts.transcript, discord: opts.discord }, notes);
       if (res) return finish(res, notes);
     }
 

@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>#dev-chat | 42 Pixel Studios</title>
+</head>
+<!--
+  Hand-written imitation of discord.com's message list (2025-2026 markup):
+  hashed class names, ids chat-messages-<channel>-<message>,
+  message-username-*, message-content-*, message-accessories-*,
+  message-reply-context-*, role="article", aria-labelledby pointing at the
+  group's first username for cozy-grouped messages. NOT copied from the
+  live site. Guild 900000000000000001, channel 1100000000000000001.
+-->
+<body>
+<div id="app-mount" class="appMount_ea7e65">
+  <div class="layers_a01fb1">
+    <nav class="wrapper_ef3116 guilds_c48ade" aria-label="Servers sidebar"></nav>
+    <div class="sidebar_c48ade">
+      <nav class="container_e44302" aria-label="42 Pixel Studios (server)">
+        <div class="header_f37cb1"><h2 class="name_f37cb1">42 Pixel Studios</h2></div>
+        <ul aria-label="Channels"><li><a href="/channels/900000000000000001/1100000000000000001">dev-chat</a></li></ul>
+      </nav>
+    </div>
+    <div class="chat_f75fb0">
+      <section class="title_f75fb0 container_f75fb0 themed_f75fb0" aria-label="Channel header">
+        <div class="children_fc4f04">
+          <div class="iconWrapper_fc4f04"><svg aria-label="Channel" class="icon_fc4f04" role="img"></svg></div>
+          <h1 class="title_fc4f04 heading-md_ ">dev-chat</h1>
+        </div>
+      </section>
+      <main class="chatContent_f75fb0" aria-label="dev-chat (channel)">
+        <div class="messagesWrapper_e2cd4e">
+          <div class="scroller_e2cd4e auto_d125d2 scrollerBase_d125d2" dir="ltr" data-jump-section="global" style="overflow: hidden scroll;">
+            <div class="scrollerContent_e2cd4e content_d125d2">
+              <ol role="list" class="scrollerInner_e2cd4e" aria-label="Messages in dev-chat" data-list-id="chat-messages" tabindex="0" aria-orientation="vertical">
+
+                <div class="divider_c2654d hasContent_c2654d" role="separator" aria-label="October 16, 2026"><span class="content_c2654d">October 16, 2026</span></div>
+
+                <!-- 1: system message (join) -->
+                <li id="chat-messages-1100000000000000001-1300000000000000001" class="messageListItem_d5deea" aria-setsize="-1">
+                  <div class="message_d5deea cozyMessage_d5deea systemMessage_d5deea groupStart_d5deea wrapper_f9e4b6 cozy_f9e4b6" role="article" data-list-item-id="chat-messages___chat-messages-1100000000000000001-1300000000000000001" tabindex="-1" aria-setsize="-1" aria-roledescription="Message" aria-labelledby="message-content-1300000000000000001 message-timestamp-1300000000000000001">
+                    <div class="container_ae3d34 cozy_ae3d34">
+                      <div class="iconContainer_ae3d34"><div class="icon_ae3d34 iconWrapper_ae3d34"></div></div>
+                      <div class="content_ae3d34">
+                        <span id="message-content-1300000000000000001" class="messageContent_f9e4b6">Welcome, <span class="username_f9e4b6 desaturateUserColors_c19a55" role="button">Bob</span>. We hope you brought pizza.</span><span class="timestamp_f9e4b6"><time aria-label="Today at 9:00 AM" id="message-timestamp-1300000000000000001" datetime="2026-10-16T15:00:00.000Z">Today at 9:00 AM</time></span>
+                      </div>
+                    </div>
+                  </div>
+                </li>
+
+                <!-- 2: Alice, group start: bold, mention, link, custom + unicode emoji, edited, reactions -->
+                <li id="chat-messages-1100000000000000001-1300000000000000002" class="messageListItem_d5deea" aria-setsize="-1">
+                  <div class="message_d5deea cozyMessage_d5deea groupStart_d5deea wrapper_f9e4b6 cozy_f9e4b6 zalgo_f9e4b6" role="article" data-list-item-id="chat-messages___chat-messages-1100000000000000001-1300000000000000002" tabindex="-1" aria-setsize="-1" aria-roledescription="Message" aria-labelledby="message-username-1300000000000000002 uid_1 message-content-1300000000000000002 uid_2 message-timestamp-1300000000000000002">
+                    <div class="contents_f9e4b6">
+                      <img src="https://cdn.discordapp.com/avatars/111/abc.webp?size=80" aria-hidden="true" class="avatar_f9e4b6 clickable_f9e4b6" alt=" ">
+                      <h3 class="header_f9e4b6" aria-labelledby="message-username-1300000000000000002 message-timestamp-1300000000000000002">
+                        <span class="headerText_f9e4b6"><span id="message-username-1300000000000000002" class="username_f9e4b6 desaturateUserColors_c19a55 clickable_f9e4b6" aria-expanded="false" role="button" tabindex="0" data-text="Alice">Alice</span></span><span class="timestamp_f9e4b6 timestampInline_f9e4b6"><time aria-label="Today at 9:04 AM" id="message-timestamp-1300000000000000002" datetime="2026-10-16T15:04:05.123Z"><i class="separator_f9e4b6" aria-hidden="true"> — </i>Today at 9:04 AM</time></span>
+                      </h3>
+                      <div id="message-content-1300000000000000002" class="markup_f8f345 messageContent_f9e4b6"><span>Hey </span><span class="mention wrapper_f61d60 interactive" role="button" tabindex="0" aria-expanded="false">@Bob</span><span>, the </span><strong>new build</strong><span> is up: </span><a class="anchor_c5c5c5 anchorUnderlineOnHover_c5c5c5" href="https://42pixelstudios.com/builds/0.4" rel="noreferrer noopener" target="_blank" role="button" tabindex="0" title="https://42pixelstudios.com/builds/0.4">https://42pixelstudios.com/builds/0.4</a><span> </span><img aria-label=":pepeLaugh:" src="https://cdn.discordapp.com/emojis/777000000000000001.webp?size=44" alt=":pepeLaugh:" draggable="false" class="emoji" data-type="emoji" data-id="777000000000000001"><span> also </span><a class="anchor_c5c5c5" href="https://example.com/notes" rel="noreferrer noopener" target="_blank" role="button" title="https://example.com/notes">patch notes</a><span> </span><img aria-label=":sob:" src="/assets/7a1b2c.svg" alt="😭" draggable="false" class="emoji" data-type="emoji" data-name="😭"><span class="timestamp_f9e4b6"><time aria-label="Edited Friday, October 16, 2026 at 9:06 AM" datetime="2026-10-16T15:06:00.000Z"><span class="edited_f9e4b6">(edited)</span></time></span></div>
+                    </div>
+                    <div id="message-accessories-1300000000000000002" class="container_b558d0">
+                      <div class="reactions_ec6b19" role="group" id="message-reactions-1300000000000000002">
+                        <div class="reaction_ec6b19"><div class="reactionInner_ec6b19" aria-label="👍, 2 reactions, press to react" aria-pressed="false" role="button" tabindex="0"><img class="emoji" alt="👍" src="/assets/thumbs.svg" data-type="emoji" data-name="👍"><div class="reactionCount_ec6b19">2</div></div></div>
+                        <div class="reaction_ec6b19 reactionMe_ec6b19"><div class="reactionInner_ec6b19" aria-label="😭, 2 reactions, press to remove your reaction" aria-pressed="true" role="button" tabindex="0"><img class="emoji" alt="😭" src="/assets/sob.svg" data-type="emoji" data-name="😭"><div class="reactionCount_ec6b19">2</div></div></div>
+                        <div class="reaction_ec6b19"><div class="reactionInner_ec6b19" aria-label=":pepeLaugh:, 1 reaction, press to react" role="button" tabindex="0"><img class="emoji" alt="pepeLaugh" src="https://cdn.discordapp.com/emojis/777000000000000001.webp?size=44" data-type="emoji" data-id="777000000000000001"><div class="reactionCount_ec6b19">1</div></div></div>
+                        <div class="reactionBtn_ec6b19 addReactionBtn_ec6b19" role="button" aria-label="Add Reaction" tabindex="0"><svg></svg></div>
+                      </div>
+                    </div>
+                  </div>
+                </li>
+
+                <!-- 3: Alice, grouped (no header): code block -->
+                <li id="chat-messages-1100000000000000001-1300000000000000003" class="messageListItem_d5deea" aria-setsize="-1">
+                  <div class="message_d5deea cozyMessage_d5deea wrapper_f9e4b6 cozy_f9e4b6" role="article" data-list-item-id="chat-messages___chat-messages-1100000000000000001-1300000000000000003" tabindex="-1" aria-setsize="-1" aria-roledescription="Message" aria-labelledby="message-username-1300000000000000002 uid_1 message-content-1300000000000000003 uid_2 message-timestamp-1300000000000000003">
+                    <div class="contents_f9e4b6">
+                      <span class="latin24CompactTimeStamp_f9e4b6 timestamp_f9e4b6 timestampVisibleOnHover_f9e4b6 alt_f9e4b6"><time aria-label="9:05 AM" id="message-timestamp-1300000000000000003" datetime="2026-10-16T15:05:10.000Z"><span class="hiddenVisually_b18fe2">[</span>9:05 AM<span class="hiddenVisually_b18fe2">]</span></time></span>
+                      <div id="message-content-1300000000000000003" class="markup_f8f345 messageContent_f9e4b6"><span>Fix for the spawn bug:</span>
+<pre><code class="scrollbarGhostHairline_c8f2a0 hljs js"><span class="hljs-keyword">const</span> spawn = (<span class="hljs-params">x</span>) =&gt; world.<span class="hljs-title function_">add</span>(x);
+<span class="hljs-keyword">if</span> (a &amp;&amp; b) spawn(<span class="hljs-number">1</span>);
+</code></pre></div>
+                    </div>
+                    <div id="message-accessories-1300000000000000003" class="container_b558d0"></div>
+                  </div>
+                </li>
+
+                <!-- 4: Alice, grouped: image + file attachments -->
+                <li id="chat-messages-1100000000000000001-1300000000000000004" class="messageListItem_d5deea" aria-setsize="-1">
+                  <div class="message_d5deea cozyMessage_d5deea wrapper_f9e4b6 cozy_f9e4b6" role="article" data-list-item-id="chat-messages___chat-messages-1100000000000000001-1300000000000000004" tabindex="-1" aria-setsize="-1" aria-roledescription="Message" aria-labelledby="message-username-1300000000000000002 uid_1 message-content-1300000000000000004 uid_2 message-accessories-1300000000000000004 message-timestamp-1300000000000000004">
+                    <div class="contents_f9e4b6">
+                      <span class="timestamp_f9e4b6 timestampVisibleOnHover_f9e4b6 alt_f9e4b6"><time aria-label="9:05 AM" id="message-timestamp-1300000000000000004" datetime="2026-10-16T15:05:30.000Z">9:05 AM</time></span>
+                      <div id="message-content-1300000000000000004" class="markup_f8f345 messageContent_f9e4b6"></div>
+                    </div>
+                    <div id="message-accessories-1300000000000000004" class="container_b558d0">
+                      <div class="visualMediaItemContainer_cda674">
+                        <div class="imageWrapper_af017a imageZoom_af017a">
+                          <a tabindex="-1" aria-hidden="true" class="originalLink_af017a" href="https://cdn.discordapp.com/attachments/1100000000000000001/1400000000000000001/screenshot_2026.png?ex=aa&amp;is=bb&amp;hm=cc&amp;" data-role="img" data-safe-src="https://media.discordapp.net/attachments/1100000000000000001/1400000000000000001/screenshot_2026.png?ex=aa&amp;width=400"></a>
+                          <div class="clickableWrapper_af017a" role="button" aria-label="Image"><div class="loadingOverlay_af017a"><img class="lazyImg_af017a" alt="Image" src="https://media.discordapp.net/attachments/1100000000000000001/1400000000000000001/screenshot_2026.png?ex=aa&amp;format=webp&amp;width=400&amp;height=225"></div></div>
+                        </div>
+                      </div>
+                      <div class="file_bf78f3 attachment_bf78f3">
+                        <div class="attachmentInner_bf78f3">
+                          <svg class="icon_bf78f3"></svg>
+                          <div class="fileInner_bf78f3">
+                            <div class="filenameLinkWrapper_bf78f3"><a class="fileNameLink_bf78f3 anchor_c5c5c5" href="https://cdn.discordapp.com/attachments/1100000000000000001/1400000000000000002/design_notes.pdf?ex=aa&amp;is=bb&amp;hm=dd&amp;" rel="noreferrer noopener" target="_blank">design_notes.pdf</a></div>
+                            <div class="metadata_bf78f3">245.31 KB</div>
+                          </div>
+                          <a class="downloadWrapper_bf78f3" href="https://cdn.discordapp.com/attachments/1100000000000000001/1400000000000000002/design_notes.pdf?ex=aa&amp;is=bb&amp;hm=dd&amp;" aria-label="Download"><svg></svg></a>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </li>
+
+                <!-- 5: Bob, reply to message 2: inline code, block quote, spoiler, underline -->
+                <li id="chat-messages-1100000000000000001-1300000000000000005" class="messageListItem_d5deea" aria-setsize="-1">
+                  <div class="message_d5deea cozyMessage_d5deea hasReply_d5deea groupStart_d5deea wrapper_f9e4b6 cozy_f9e4b6" role="article" data-list-item-id="chat-messages___chat-messages-1100000000000000001-1300000000000000005" tabindex="-1" aria-setsize="-1" aria-roledescription="Message" aria-labelledby="message-username-1300000000000000005 uid_1 message-content-1300000000000000005 uid_2 message-timestamp-1300000000000000005">
+                    <div id="message-reply-context-1300000000000000005" aria-hidden="true" class="repliedMessage_f9e4b6" aria-label="Replying to Alice">
+                      <img src="https://cdn.discordapp.com/avatars/111/abc.webp?size=16" class="replyAvatar_f9e4b6" alt=" ">
+                      <span class="username_f9e4b6 desaturateUserColors_c19a55 clickable_f9e4b6" aria-expanded="false" role="button" tabindex="0">@Alice</span>
+                      <div class="repliedTextPreview_f9e4b6 clickable_f9e4b6" role="link" tabindex="0">
+                        <div id="message-content-1300000000000000002" class="repliedTextContent_f9e4b6 markup_f8f345 messageContent_f9e4b6"><span>Hey </span><span class="mention wrapper_f61d60">@Bob</span><span>, the </span><strong>new build</strong><span> is up: https://42pixelstudios.com/builds/0.4</span></div>
+                      </div>
+                    </div>
+                    <div class="contents_f9e4b6">
+                      <img src="https://cdn.discordapp.com/avatars/222/def.webp?size=80" aria-hidden="true" class="avatar_f9e4b6" alt=" ">
+                      <h3 class="header_f9e4b6" aria-labelledby="message-username-1300000000000000005 message-timestamp-1300000000000000005">
+                        <span class="headerText_f9e4b6"><span id="message-username-1300000000000000005" class="username_f9e4b6 clickable_f9e4b6" role="button" tabindex="0" data-text="Bob">Bob</span></span><span class="timestamp_f9e4b6 timestampInline_f9e4b6"><time aria-label="Today at 9:10 AM" id="message-timestamp-1300000000000000005" datetime="2026-10-16T15:10:00.000Z"><i class="separator_f9e4b6" aria-hidden="true"> — </i>Today at 9:10 AM</time></span>
+                      </h3>
+                      <div id="message-content-1300000000000000005" class="markup_f8f345 messageContent_f9e4b6"><span>Nice. Did you bump </span><code class="inlineCode_f8f345">MAX_ENEMIES</code><span>?
+</span><div class="blockquoteContainer_f8f345"><div class="blockquoteDivider_f8f345"></div><blockquote><span>the boss still clips
+through the floor</span></blockquote></div><span>Ending: </span><span class="spoilerContent_a3a6f6 spoilerMarkupContent_a3a6f6 hidden_a3a6f6" aria-label="Spoiler" aria-expanded="false" role="button" tabindex="0"><span class="spoilerInnerContainer_a3a6f6" aria-hidden="true"><span>the cat did it</span></span></span><span>, </span><u>really</u><span>.</span></div>
+                    </div>
+                    <div id="message-accessories-1300000000000000005" class="container_b558d0"></div>
+                  </div>
+                </li>
+
+                <!-- 6: Bob, grouped: link with an embed -->
+                <li id="chat-messages-1100000000000000001-1300000000000000006" class="messageListItem_d5deea" aria-setsize="-1">
+                  <div class="message_d5deea cozyMessage_d5deea wrapper_f9e4b6 cozy_f9e4b6" role="article" data-list-item-id="chat-messages___chat-messages-1100000000000000001-1300000000000000006" tabindex="-1" aria-setsize="-1" aria-roledescription="Message" aria-labelledby="message-username-1300000000000000005 uid_1 message-content-1300000000000000006 uid_2 message-accessories-1300000000000000006 message-timestamp-1300000000000000006">
+                    <div class="contents_f9e4b6">
+                      <span class="timestamp_f9e4b6 timestampVisibleOnHover_f9e4b6"><time aria-label="9:11 AM" id="message-timestamp-1300000000000000006" datetime="2026-10-16T15:11:00.000Z">9:11 AM</time></span>
+                      <div id="message-content-1300000000000000006" class="markup_f8f345 messageContent_f9e4b6"><span>Godot talk on this: </span><a class="anchor_c5c5c5" href="https://www.youtube.com/watch?v=xyz789" rel="noreferrer noopener" target="_blank" role="button" title="https://www.youtube.com/watch?v=xyz789">https://www.youtube.com/watch?v=xyz789</a></div>
+                    </div>
+                    <div id="message-accessories-1300000000000000006" class="container_b558d0">
+                      <article class="embedWrapper_b0068a embedFull_b0068a embed_b0068a markup_f8f345" aria-hidden="false" style="border-color: rgb(255, 0, 0);">
+                        <div class="gridContainer_b0068a"><div class="grid_b0068a hasThumbnail_b0068a">
+                          <div class="embedProvider_b0068a embedMargin_b0068a"><a class="anchor_c5c5c5 embedLink_b0068a" href="https://www.youtube.com" rel="noreferrer noopener" target="_blank">YouTube</a></div>
+                          <div class="embedAuthor_b0068a embedMargin_b0068a"><a class="anchor_c5c5c5 embedAuthorNameLink_b0068a embedLink_b0068a embedAuthorName_b0068a" href="https://www.youtube.com/@godotengine" rel="noreferrer noopener" target="_blank">Godot Engine</a></div>
+                          <div class="embedTitle_b0068a embedMargin_b0068a"><a class="anchor_c5c5c5 embedTitleLink_b0068a embedLink_b0068a embedTitle_b0068a" href="https://www.youtube.com/watch?v=xyz789" rel="noreferrer noopener" target="_blank">PS2-style rendering in Godot 4</a></div>
+                          <div class="embedDescription_b0068a embedMargin_b0068a">Vertex snapping, <strong>affine</strong> textures and dithering.</div>
+                          <div class="embedFields_b0068a"><div class="embedField_b0068a"><div class="embedFieldName_b0068a">Length</div><div class="embedFieldValue_b0068a">18:42</div></div></div>
+                          <div class="embedVideo_b0068a embedMedia_b0068a"><img alt="" src="https://i.ytimg.com/vi/xyz789/maxresdefault.jpg" class="embedVideoImageComponent_b0068a"></div>
+                        </div></div>
+                      </article>
+                    </div>
+                  </div>
+                </li>
+
+                <!-- 7: system message (pin) -->
+                <li id="chat-messages-1100000000000000001-1300000000000000007" class="messageListItem_d5deea" aria-setsize="-1">
+                  <div class="message_d5deea cozyMessage_d5deea systemMessage_d5deea groupStart_d5deea wrapper_f9e4b6 cozy_f9e4b6" role="article" data-list-item-id="chat-messages___chat-messages-1100000000000000001-1300000000000000007" tabindex="-1" aria-roledescription="Message">
+                    <div class="container_ae3d34">
+                      <div class="iconContainer_ae3d34"><svg class="icon_ae3d34"></svg></div>
+                      <div class="content_ae3d34"><div id="message-content-1300000000000000007" class="messageContent_f9e4b6"><span class="username_f9e4b6" role="button">Bob</span> pinned <span class="channelTextArea" role="link">a message</span> to this channel. See all <span role="link">pinned messages</span>.</div><span class="timestamp_f9e4b6"><time aria-label="Today at 9:12 AM" id="message-timestamp-1300000000000000007" datetime="2026-10-16T15:12:00.000Z">Today at 9:12 AM</time></span></div>
+                    </div>
+                  </div>
+                </li>
+
+                <!-- 8: Carol (APP), header: channel mention, list, heading -->
+                <li id="chat-messages-1100000000000000001-1300000000000000008" class="messageListItem_d5deea" aria-setsize="-1">
+                  <div class="message_d5deea cozyMessage_d5deea groupStart_d5deea wrapper_f9e4b6 cozy_f9e4b6" role="article" data-list-item-id="chat-messages___chat-messages-1100000000000000001-1300000000000000008" tabindex="-1" aria-roledescription="Message" aria-labelledby="message-username-1300000000000000008 uid_1 message-content-1300000000000000008 uid_2 message-timestamp-1300000000000000008">
+                    <div class="contents_f9e4b6">
+                      <img src="https://cdn.discordapp.com/avatars/333/ghi.webp?size=80" aria-hidden="true" class="avatar_f9e4b6" alt=" ">
+                      <h3 class="header_f9e4b6">
+                        <span class="headerText_f9e4b6"><span id="message-username-1300000000000000008" class="username_f9e4b6 clickable_f9e4b6" role="button" tabindex="0" data-text="Carol Bot">Carol Bot</span><span class="botTag_a9e77f botTagRegular_a9e77f rem_a9e77f"><span class="botText_a9e77f">APP</span></span></span><span class="timestamp_f9e4b6 timestampInline_f9e4b6"><time aria-label="Today at 9:20 AM" id="message-timestamp-1300000000000000008" datetime="2026-10-16T15:20:00.000Z"><i class="separator_f9e4b6" aria-hidden="true"> — </i>Today at 9:20 AM</time></span>
+                      </h3>
+                      <div id="message-content-1300000000000000008" class="markup_f8f345 messageContent_f9e4b6"><h2>Build report</h2><span>Posted in </span><a role="link" href="/channels/900000000000000001/1100000000000000002" class="channelMention wrapper_f61d60 interactive" tabindex="0"><span class="channelWithIcon"><svg class="icon_f61d60"></svg><span class="name_f61d60">releases</span></span></a><span>:</span><ul><li><span>Linux: </span><em>ok</em></li><li><span>Windows: </span><s>failed</s><span> ok</span></li></ul></div>
+                    </div>
+                    <div id="message-accessories-1300000000000000008" class="container_b558d0"></div>
+                  </div>
+                </li>
+
+                <!-- 9: Carol, grouped, unknown structure (no message-content): raw text kept -->
+                <li id="chat-messages-1100000000000000001-1300000000000000009" class="messageListItem_d5deea" aria-setsize="-1">
+                  <div class="message_d5deea cozyMessage_d5deea wrapper_f9e4b6" role="article" data-list-item-id="chat-messages___chat-messages-1100000000000000001-1300000000000000009" aria-labelledby="message-username-1300000000000000008 uid_1 message-timestamp-1300000000000000009">
+                    <div class="contents_f9e4b6">
+                      <span class="timestamp_f9e4b6"><time id="message-timestamp-1300000000000000009" datetime="2026-10-16T15:21:00.000Z">9:21 AM</time></span>
+                      <div class="someNewWidget_ff0000"><span>Poll-ish thing: </span><span>Ship Friday?</span></div>
+                    </div>
+                  </div>
+                </li>
+
+                <div class="divider_c2654d isUnread_c2654d" role="separator" aria-label="New"><span class="unreadPill_c2654d">New</span></div>
+                <div class="scrollerSpacer_e2cd4e"></div>
+              </ol>
+            </div>
+          </div>
+        </div>
+      </main>
+    </div>
+  </div>
+</div>
+</body>
+</html>

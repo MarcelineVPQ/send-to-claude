@@ -249,8 +249,9 @@ test("wikipedia: edit links, citation markers, TOC, hatnotes and navboxes droppe
 
 test("a reader that throws is noted and the generic extractor runs", () => {
   const doc = inline("<article><p>" + "Plain article text. ".repeat(20) + "</p></article>", "https://news.ycombinator.com/item?id=1");
-  const orig = S.READERS[1].read;
-  S.READERS[1].read = () => {
+  const hn = S.READERS.find((r) => r.name === "hackernews");
+  const orig = hn.read;
+  hn.read = () => {
     throw new Error("boom");
   };
   try {
@@ -258,7 +259,7 @@ test("a reader that throws is noted and the generic extractor runs", () => {
     assert.equal(cap.extractor, "generic-article");
     assert.match(cap.meta.extractor_notes, /hackernews failed: boom/);
   } finally {
-    S.READERS[1].read = orig;
+    hn.read = orig;
   }
 });
 

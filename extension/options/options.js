@@ -13,6 +13,7 @@ const host = (msg) => STCNative.callHost(send, msg, 30000);
 
 const EXPAND_SPEED_KEY = "expandSpeed";
 const SNAPSHOT_MAX_KEY = "snapshotMaxMb";
+const DISCORD_MAX_KEY = "discordMaxMessages";
 const RECENT_LIMIT = 60;
 
 /** Small DOM builder (no innerHTML). */
@@ -65,12 +66,13 @@ async function checkHelper() {
 async function loadCaptureSettings() {
   let got = {};
   try {
-    got = await browser.storage.local.get([EXPAND_SPEED_KEY, SNAPSHOT_MAX_KEY]);
+    got = await browser.storage.local.get([EXPAND_SPEED_KEY, SNAPSHOT_MAX_KEY, DISCORD_MAX_KEY]);
   } catch (_) {
     /* defaults below */
   }
   $("expand-speed").value = got[EXPAND_SPEED_KEY] === "normal" ? "normal" : "fast";
   $("snapshot-max").value = String(got[SNAPSHOT_MAX_KEY] || 50);
+  $("discord-max").value = String(got[DISCORD_MAX_KEY] || 200);
 }
 
 async function saveCaptureSetting(key, value, label) {
@@ -268,6 +270,14 @@ document.addEventListener("DOMContentLoaded", () => {
       return;
     }
     saveCaptureSetting(SNAPSHOT_MAX_KEY, n, "Single-file size cap");
+  });
+  $("discord-max").addEventListener("change", (e) => {
+    const n = Math.round(Number(e.target.value));
+    if (!Number.isFinite(n) || n < 20 || n > 2000) {
+      setStatus($("capture-status"), "Discord history is 20 to 2000 messages.", "bad");
+      return;
+    }
+    saveCaptureSetting(DISCORD_MAX_KEY, n, "Discord history");
   });
   $("policy-form").addEventListener("submit", savePolicy);
   $("gc-preview").addEventListener("click", previewClean);

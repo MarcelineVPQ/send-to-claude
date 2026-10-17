@@ -1,8 +1,9 @@
 /*
  * sites.js - site readers: YouTube watch pages (with the transcript),
  * Hacker News, Lemmy, Steam (store, reviews, discussions), Discourse,
- * phpBB, X/Twitter, Bluesky, MediaWiki (Wikipedia) and Amazon (products,
- * orders, search, reviews, cart, wish lists, robot check). Each reader turns
+ * phpBB, X/Twitter, Bluesky, MediaWiki (Wikipedia), Amazon (products,
+ * orders, search, reviews, cart, wish lists, robot check) and Discord (in
+ * discord.js). Each reader turns
  * what the page already shows into Markdown; when it finds nothing, the
  * generic extractor in extract.js runs instead.
  *
@@ -1156,6 +1157,17 @@
     return { extractor: "mediawiki", title, markdown, meta: {} };
   }
 
+  /* ---------- Discord (discord.js) ---------- */
+
+  // Looked up at call time: discord.js is injected before this file.
+  const discord = () =>
+    typeof module !== "undefined" && module.exports ? require("./discord.js") : root.STCDiscord;
+
+  function readDiscord(doc, info, opts) {
+    const D = discord();
+    return D ? D.read(doc, info, opts) : null;
+  }
+
   /* ---------- entry points ---------- */
 
   const READERS = [
@@ -1170,6 +1182,7 @@
     { name: "discourse", read: readDiscourse },
     { name: "phpbb", read: readPhpBB },
     { name: "mediawiki", read: readMediaWiki },
+    { name: "discord", read: readDiscord },
   ];
 
   /**
@@ -1211,6 +1224,7 @@
     readTwitter,
     readBluesky,
     readMediaWiki,
+    readDiscord,
     readAmazon,
     readAmazonProduct,
     readAmazonOrders,
