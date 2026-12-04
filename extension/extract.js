@@ -348,10 +348,26 @@
     return el ? el.textContent.replace(/\s+/g, " ").trim().length : 0;
   }
 
+  function commonAncestor(els) {
+    let anc = els[0].parentElement;
+    while (anc && !els.every((e) => anc.contains(e))) anc = anc.parentElement;
+    return anc;
+  }
+
   function pickRoot(doc) {
-    const articles = Array.from(doc.querySelectorAll("article"));
+    // Top-level articles only (an article inside another is part of it).
+    const articles = Array.from(doc.querySelectorAll("article")).filter(
+      (a) => !(a.parentElement && a.parentElement.closest("article"))
+    );
     let best = null;
     for (const a of articles) if (!best || textLength(a) > textLength(best)) best = a;
+    // A list of articles (search results, feeds, blog indexes): when no single
+    // one holds most of the text, take them all, not just the longest.
+    if (articles.length >= 2) {
+      const total = articles.reduce((n, a) => n + textLength(a), 0);
+      const list = commonAncestor(articles);
+      if (list && textLength(best) * 2 < total) return { el: list, name: "list" };
+    }
     const candidates = [
       best && { el: best, name: "article" },
       { el: doc.querySelector("main"), name: "main" },

@@ -253,3 +253,17 @@ test("generic: utm_* stripped from links and images; lists in table cells joined
   assert.match(md, /!\[pic\]\(https:\/\/img\.example\.com\/a\.png\)/);
   assert.match(md, /^\| x \| one; two \|$/m);
 });
+
+test("generic: a page of several articles (search results) keeps every one", () => {
+  const items = [1, 2, 3, 4]
+    .map((n) => `<article><h2><a href="https://site${n}.example/page">Result ${n} title</a></h2><p>Snippet ${n}: some words about trigger effects that make this result long enough.</p></article>`)
+    .join("");
+  const html = `<html><body><header><form role="search"><input value="ds5 trigger lab"></form></header><main><section>${items}</section></main><footer>Footer stuff</footer></body></html>`;
+  const cap = X.capture(new JSDOM(html, { url: "https://duckduckgo.com/?q=ds5+trigger+lab" }).window.document);
+  assert.equal(cap.extractor, "generic-list");
+  for (const n of [1, 2, 3, 4]) {
+    assert.match(cap.markdown, new RegExp(`\\[Result ${n} title\\]\\(https://site${n}\\.example/page\\)`));
+    assert.match(cap.markdown, new RegExp(`Snippet ${n}:`));
+  }
+  assert.doesNotMatch(cap.markdown, /Footer stuff/);
+});
